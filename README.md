@@ -59,13 +59,17 @@ The menu bar panel has a Capture button (click or Return to repeat your last met
 | ⇧⌘C | Copy the text in the capture |
 | ⌘P | Pin the capture above other windows (scroll to resize, double-click to take down) |
 | F | Frame: a wall, some room around the picture, and a picture frame if you like |
-| A R T P H B N C | Arrow or line, rectangle or ellipse, text (click existing text to edit), pen, highlighter, pixelate or cover, numbered step, crop |
+| A R T P H B N C | Arrow or line, rectangle or ellipse, text (click existing text to edit), pen, highlighter, pixelate or cover, numbered step, crop. Again for the tool's other shape |
+| 1 – 8 | Color |
 | V | Select: drag to move, handles to resize, double-click text to edit |
 | ⇧ | While drawing or resizing: straight lines and squares |
 | ⇧Return | New line in a text |
 | Arrows / ⇧arrows | Nudge the selection by 1 / 10 points |
+| Tab / ⇧Tab | Select the next / previous annotation |
+| ⌥ drag | Drag a copy |
+| Right-click | Duplicate, bring to front, send to back or delete an annotation |
 | ⌘D / Delete | Duplicate / remove the selection |
-| ⌘+ ⌘− ⌘0, pinch, ⌘scroll | Zoom; scroll to move around |
+| ⌘+ ⌘− ⌘0, pinch, ⌘scroll | Zoom; scroll or hold Space and drag to move around |
 | ⌘Z / ⇧⌘Z | Undo / redo |
 | ? | Show all of these in the editor |
 | Esc | Step back: cancel drag → close popover → deselect → leave crop → close (asks first if you annotated) |

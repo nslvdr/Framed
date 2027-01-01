@@ -21,6 +21,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         case cropResize(original: CGRect, edges: CropEdges, start: CGPoint)
         case move(original: Annotation, start: CGPoint)
         case handle(original: Annotation, index: Int)
+        case pan(original: CGPoint, start: CGPoint)
     }
 
     private var gesture: Gesture?
@@ -125,7 +126,6 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         needsDisplay = true
     }
 
-
     private var available: CGRect {
         let i = Self.insets
         return CGRect(x: i.left, y: i.top, width: bounds.width - i.left - i.right, height: bounds.height - i.top - i.bottom)
@@ -200,12 +200,21 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         }
     }
 
+    /// Whether a drag moves the zoomed image instead of drawing: while Space is held.
+    private var canPan: Bool {
+        magnification > 1 && textField == nil && CGEventSource.keyState(.combinedSessionState, key: 49)
+    }
+
     private func magnifyAroundCenter(by factor: CGFloat) {
         magnify(by: factor, around: CGPoint(x: available.midX, y: available.midY))
     }
 
     private func imagePoint(_ event: NSEvent, clamped: Bool = true) -> CGPoint {
-        let p = convert(event.locationInWindow, from: nil).applying(transform.inverted())
+        imagePoint(at: event.locationInWindow, clamped: clamped)
+    }
+
+    private func imagePoint(at windowPoint: CGPoint, clamped: Bool = true) -> CGPoint {
+        let p = convert(windowPoint, from: nil).applying(transform.inverted())
         guard clamped else { return p }
         let r = region
         return CGPoint(x: min(max(p.x, r.minX), r.maxX), y: min(max(p.y, r.minY), r.maxY))
@@ -385,6 +394,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func updateCursor(at windowPoint: CGPoint) {
+        if canPan { return NSCursor.openHand.set() }
         let p = convert(windowPoint, from: nil).applying(transform.inverted())
         let overImage = region.contains(p)
         let overHandle = handleIndex(at: p) != nil
@@ -414,6 +424,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         if textField != nil {
             endTextEditing()
             if document.tool == .text { return } // with the Text tool, a click just finishes the text
+        }
+        if canPan {
+            gesture = .pan(original: pan, start: convert(event.locationInWindow, from: nil))
+            NSCursor.closedHand.set()
+            return
         }
         let p = imagePoint(event)
         let raw = imagePoint(event, clamped: false)
@@ -476,31 +491,53 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        drag(to: event.locationInWindow, modifiers: event.modifierFlags)
+    }
+
+    /// Shift straightens what's being drawn right away, without waiting for the mouse to move.
+    override func flagsChanged(with event: NSEvent) {
+        switch gesture {
+        case .draw, .handle: drag(to: window?.mouseLocationOutsideOfEventStream ?? event.locationInWindow, modifiers: event.modifierFlags)
+        default: super.flagsChanged(with: event)
+        }
+    }
+
+    private func drag(to location: CGPoint, modifiers: NSEvent.ModifierFlags) {
         guard let gesture else { return }
-        let p = imagePoint(event)
+        let p = imagePoint(at: location)
         switch gesture {
         case .draw(let origin):
-            draft = makeDraft(from: origin, to: p, constrained: event.modifierFlags.contains(.shift))
+            draft = makeDraft(from: origin, to: p, constrained: modifiers.contains(.shift))
             needsDisplay = true
         case .crop(let origin):
             cropDraft = CGRect(corners: origin, p)
             needsDisplay = true
         case .cropMove(let original, let start):
-            let raw = imagePoint(event, clamped: false), all = document.imageBounds
+            let raw = imagePoint(at: location, clamped: false), all = document.imageBounds
             cropDraft = original.offsetBy(dx: min(max(raw.x - start.x, all.minX - original.minX), all.maxX - original.maxX),
                                           dy: min(max(raw.y - start.y, all.minY - original.minY), all.maxY - original.maxY))
             needsDisplay = true
         case .cropResize(let original, let edges, let start):
-            let raw = imagePoint(event, clamped: false)
+            let raw = imagePoint(at: location, clamped: false)
             cropDraft = edges.resizing(original, by: CGVector(dx: raw.x - start.x, dy: raw.y - start.y), within: document.imageBounds)
             needsDisplay = true
+        case .pan(let original, let start):
+            let mouse = convert(location, from: nil)
+            movePan(to: CGPoint(x: original.x + mouse.x - start.x, y: original.y + mouse.y - start.y))
+        case .move(_, let start) where !liveEditStarted && modifiers.contains(.option):
+            // ⌥-drag leaves the original where it is and drags a copy.
+            document.duplicateSelected(offset: 0)
+            guard let copy = document.selected else { return }
+            self.gesture = .move(original: copy, start: start)
+            liveEditStarted = true // part of the same undo step as copying it
+            document.replaceLive(copy.offsetBy(dx: p.x - start.x, dy: p.y - start.y))
         case .move(let original, let start):
             // Uses the clamped point, so the grabbed spot always stays on the image.
             startLiveEditIfNeeded()
             document.replaceLive(original.offsetBy(dx: p.x - start.x, dy: p.y - start.y))
         case .handle(let original, let index):
             startLiveEditIfNeeded()
-            document.replaceLive(original.movingHandle(index, to: p, constrained: event.modifierFlags.contains(.shift)))
+            document.replaceLive(original.movingHandle(index, to: p, constrained: modifiers.contains(.shift)))
         }
     }
 
@@ -537,6 +574,25 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             break
         }
     }
+
+    /// Right-click on an annotation: what can be done with it.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard gesture == nil, textField == nil, document.tool != .crop,
+              let hit = document.annotation(at: imagePoint(event, clamped: false), tolerance: 4 / zoom) else { return nil }
+        document.select(hit)
+        let menu = NSMenu()
+        for (title, action) in [("Duplicate", #selector(duplicateSelection)), ("Bring to Front", #selector(bringSelectionToFront)),
+                                ("Send to Back", #selector(sendSelectionToBack)), ("Delete", #selector(deleteSelection))] {
+            if action == #selector(deleteSelection) { menu.addItem(.separator()) }
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        return menu
+    }
+
+    @objc private func duplicateSelection() { document.duplicateSelected() }
+    @objc private func bringSelectionToFront() { document.moveSelected(toFront: true) }
+    @objc private func sendSelectionToBack() { document.moveSelected(toFront: false) }
+    @objc private func deleteSelection() { document.deleteSelected() }
 
     private func startLiveEditIfNeeded() {
         guard !liveEditStarted else { return }
@@ -716,6 +772,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        // By position: on some layouts (French, for one) the digits need Shift.
+        if mods.subtracting(.shift) == .command, [29, 82].contains(event.keyCode) {
+            magnifyAroundCenter(by: 0)
+            return true
+        }
         switch (mods, event.charactersIgnoringModifiers?.lowercased()) {
         case ([.command], "c"), ([.control], "c"): onCommand(.copy)
         case ([.command], "s"): onCommand(.save)
@@ -723,7 +784,6 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         case ([.command], "d") where textField == nil: document.duplicateSelected()
         case ([.command], "="), ([.command], "+"), ([.command, .shift], "+"), ([.command, .shift], "="): magnifyAroundCenter(by: 1.5)
         case ([.command], "-"): magnifyAroundCenter(by: 1 / 1.5)
-        case ([.command], "0"): magnifyAroundCenter(by: 0)
         case ([.command, .shift], "c"): onCommand(.copyText)
         case ([.command], "p"): onCommand(.pin)
         case ([.command], "z"): undo()
@@ -731,6 +791,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         default: return super.performKeyEquivalent(with: event)
         }
         return true
+    }
+
+    /// Key codes of 1 to 8.
+    private static let numberRow: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28]
+
+    override func keyUp(with event: NSEvent) {
+        if event.keyCode == 49 { refreshCursor() } else { super.keyUp(with: event) }
     }
 
     override func keyDown(with event: NSEvent) {
@@ -761,13 +828,26 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             let (dx, dy): (CGFloat, CGFloat) = [123: (-step, 0), 124: (step, 0), 125: (0, step), 126: (0, -step)][event.keyCode]!
             document.nudgeSelected(dx: dx, dy: dy, continuing: event.isARepeat)
             return
+        case 48 where document.tool != .crop && gesture == nil: // Tab: step through the annotations
+            document.selectNext(backwards: event.modifierFlags.contains(.shift))
+            return
+        case 49: // Space, held: drag to move a zoomed image
+            refreshCursor()
+            return
         default:
             break
         }
         let mods = event.modifierFlags.intersection([.command, .control, .option])
+        // The number row picks a color, by position for the same reason as ⌘0.
+        if mods.isEmpty, gesture == nil, document.hasStyleOptions,
+           let index = Self.numberRow.firstIndex(of: event.keyCode), index < Annotation.palette.count {
+            document.setColor(Annotation.palette[index])
+            return
+        }
         if mods.isEmpty, gesture == nil, let char = event.charactersIgnoringModifiers?.lowercased().first,
            let tool = Tool.allCases.first(where: { $0.key == char }) {
-            document.tool = tool
+            // Again: the tool's other shape.
+            if document.tool != tool { document.tool = tool } else if !event.isARepeat { document.switchVariant() }
             return
         }
         if mods.isEmpty, gesture == nil, event.charactersIgnoringModifiers?.lowercased() == "f" {

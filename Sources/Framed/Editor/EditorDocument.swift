@@ -176,6 +176,23 @@ final class EditorDocument {
         updateSelected { $0.kind = $0.kind.converted(to: variant) }
     }
 
+    /// Moves the current tool on to its next variant, if it has any.
+    func switchVariant() {
+        guard let current = variants[tool] else { return }
+        let options = Variant.allCases.filter { $0.tool == tool }
+        guard let index = options.firstIndex(of: current) else { return }
+        setVariant(options[(index + 1) % options.count])
+    }
+
+    /// Selects the annotation drawn after the selected one (or before it), wrapping around.
+    func selectNext(backwards: Bool = false) {
+        let all = state.annotations
+        guard !all.isEmpty else { return }
+        let current = all.firstIndex { $0.id == selectedID }
+        let next = current.map { ($0 + (backwards ? all.count - 1 : 1)) % all.count } ?? (backwards ? all.count - 1 : 0)
+        select(all[next])
+    }
+
     /// Moves the selected annotation; `continuing` extends the previous nudge's undo step (key repeat).
     func nudgeSelected(dx: CGFloat, dy: CGFloat, continuing: Bool) {
         guard let selected else { return }
@@ -183,13 +200,22 @@ final class EditorDocument {
         replaceLive(selected.offsetBy(dx: dx, dy: dy))
     }
 
-    /// Adds a copy of the selected annotation next to it and selects that. A step gets the next number.
-    func duplicateSelected() {
+    /// Adds a copy of the selected annotation, `offset` away from it, and selects that. A step gets the next number.
+    func duplicateSelected(offset: CGFloat = 14) {
         guard let selected else { return }
-        var copy = Annotation(kind: selected.offsetBy(dx: 14, dy: 14).kind, color: selected.color, size: selected.size)
+        var copy = Annotation(kind: selected.offsetBy(dx: offset, dy: offset).kind, color: selected.color, size: selected.size)
         if case .step(let center, _) = copy.kind { copy.kind = .step(center: center, number: nextStepNumber) }
         add(copy)
         select(copy)
+    }
+
+    /// Draws the selected annotation over all others, or under them.
+    func moveSelected(toFront: Bool) {
+        guard let selected, (toFront ? state.annotations.last : state.annotations.first)?.id != selected.id else { return }
+        apply { state in
+            state.annotations.removeAll { $0.id == selected.id }
+            state.annotations.insert(selected, at: toFront ? state.annotations.count : 0)
+        }
     }
 
     func deleteSelected() {

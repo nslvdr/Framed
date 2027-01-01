@@ -45,6 +45,16 @@ final class PinnedCapture: NSPanel {
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { unpin() }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command else { return super.performKeyEquivalent(with: event) }
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "c": copyImage()
+        case "w": unpin()
+        default: return super.performKeyEquivalent(with: event)
+        }
+        return true
+    }
+
     @objc func unpin() {
         orderOut(nil)
         Self.pinned.removeAll { $0 === self }

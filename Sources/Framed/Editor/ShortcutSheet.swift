@@ -11,11 +11,11 @@ struct ShortcutSheet: View {
     private static let columns: [[Group]] = [
         [Group(title: "Draw", rows: Tool.allCases.map { (String($0.key).uppercased(), $0.title) } + [("F", "Frame")])],
         [
-            Group(title: "While drawing", rows: [("⇧", "Straight, square"), ("⇧↩", "New line in a text")]),
-            Group(title: "Selection", rows: [("← ↑ ↓ →", "Nudge, ⇧ for more"), ("⌘D", "Duplicate"), ("⌫", "Delete"), ("⌘Z  ⇧⌘Z", "Undo, redo")]),
+            Group(title: "While drawing", rows: [("⇧", "Straight, square"), ("1 – 8", "Color"), ("⇧↩", "New line in a text")]),
+            Group(title: "Selection", rows: [("← ↑ ↓ →", "Nudge, ⇧ for more"), ("⇥", "Next one"), ("⌥ drag", "Drag a copy"), ("⌘D", "Duplicate"), ("⌫", "Delete"), ("⌘Z  ⇧⌘Z", "Undo, redo")]),
         ],
         [
-            Group(title: "View", rows: [("⌘+  ⌘−", "Zoom"), ("⌘0", "Fit"), ("esc", "Step back, close")]),
+            Group(title: "View", rows: [("⌘+  ⌘−", "Zoom"), ("⌘0", "Fit"), ("space", "Hold to move around"), ("esc", "Step back, close")]),
             Group(title: "Finish", rows: [("⌘C  ↩", "Copy"), ("⌘S", "Save"), ("⇧⌘C", "Copy text"), ("⌘P", "Pin to screen")]),
         ],
     ]

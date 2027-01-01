@@ -60,6 +60,50 @@ struct EditorBehaviorTests {
         #expect(doc.selectedID == doc.state.annotations[1].id)
     }
 
+    @Test func tabGoesThroughTheAnnotationsAndAround() {
+        let doc = makeDocument()
+        doc.selectNext()
+        #expect(doc.selectedID == nil)
+        let all = [step(1), step(2), step(3)]
+        all.forEach(doc.add)
+        doc.selectNext()
+        #expect(doc.selectedID == all[0].id)
+        doc.selectNext(backwards: true)
+        #expect(doc.selectedID == all[2].id)
+        doc.selectNext()
+        #expect(doc.selectedID == all[0].id)
+    }
+
+    @Test func reorderingIsOneUndoStepAndKeepsTheSelection() {
+        let doc = makeDocument()
+        let all = [step(1), step(2), step(3)]
+        all.forEach(doc.add)
+        doc.select(all[0])
+        doc.moveSelected(toFront: true)
+        #expect(doc.state.annotations.map(\.id) == [all[1].id, all[2].id, all[0].id])
+        #expect(doc.selectedID == all[0].id)
+        doc.undo()
+        #expect(doc.state.annotations.map(\.id) == all.map(\.id))
+        doc.moveSelected(toFront: false) // already there
+        doc.undo()
+        #expect(doc.state.annotations.count == 2)
+    }
+
+    @Test func aToolsKeyPressedAgainSwitchesItsShape() {
+        let doc = makeDocument()
+        doc.switchVariant()
+        #expect(doc.variant == .line)
+        doc.switchVariant()
+        #expect(doc.variant == .arrow)
+        doc.tool = .pen // has only one
+        doc.switchVariant()
+        #expect(doc.variant == nil)
+    }
+
+    @Test func everyColorHasAName() {
+        #expect(Annotation.palette.count == Annotation.paletteNames.count)
+    }
+
     @Test func switchingVariantConvertsTheSelection() {
         let doc = makeDocument()
         let area = CGRect(x: 10, y: 10, width: 20, height: 20)

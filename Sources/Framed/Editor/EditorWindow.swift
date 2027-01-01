@@ -309,6 +309,7 @@ private struct OptionsPopover: View {
                 .buttonStyle(.plain)
                 .help(variant == .cover ? "Solid block: nothing underneath can be recovered" : variant.title)
                 .accessibilityLabel(variant.title)
+                .accessibilityAddTraits(document.variant == variant ? .isSelected : [])
             }
         }
     }
@@ -316,7 +317,7 @@ private struct OptionsPopover: View {
     private var styleOptions: some View {
         HStack(spacing: 14) {
             HStack(spacing: 7) {
-                ForEach(Annotation.palette, id: \.self) { color in
+                ForEach(Array(zip(Annotation.palette, Annotation.paletteNames)), id: \.1) { color, name in
                     let isOn = document.color == color
                     Button { document.setColor(color) } label: {
                         Circle()
@@ -328,6 +329,9 @@ private struct OptionsPopover: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .help(name)
+                    .accessibilityLabel(name)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
                 }
             }
 
@@ -345,6 +349,8 @@ private struct OptionsPopover: View {
                     }
                     .buttonStyle(.plain)
                     .help(size.title)
+                    .accessibilityLabel(size.title)
+                    .accessibilityAddTraits(document.size == size ? .isSelected : [])
                 }
             }
         }

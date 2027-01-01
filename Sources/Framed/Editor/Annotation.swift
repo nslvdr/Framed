@@ -151,6 +151,7 @@ struct Annotation: Identifiable {
     }
 
     static let palette: [NSColor] = [.systemRed, Theme.terracotta, .systemYellow, .systemGreen, .systemBlue, .systemPurple, .white, .black]
+    static let paletteNames = ["Red", "Terracotta", "Yellow", "Green", "Blue", "Purple", "White", "Black"]
 
     let id = UUID()
     var kind: Kind
