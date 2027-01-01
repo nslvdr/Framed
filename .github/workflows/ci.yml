@@ -16,13 +16,26 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-15
-    timeout-minutes: 20
+    runs-on: macos-26
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - name: Toolchain
-        run: swift --version && sw_vers
-      - name: Test
-        run: scripts/test.sh
-      - name: Bundle
-        run: scripts/bundle.sh
+      - uses: actions/checkout@v5
+      - run: swift --version && sw_vers
+      # Also renders the UI to PNGs (see SnapshotTests), so a change can be looked at without building it.
+      - run: scripts/test.sh
+        env:
+          FRAMED_SNAPSHOTS: ${{ github.workspace }}/build/snapshots
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: snapshots
+          path: build/snapshots
+          if-no-files-found: ignore
+          retention-days: 7
+
+  bundle:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: scripts/bundle.sh

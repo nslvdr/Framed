@@ -214,7 +214,7 @@ final class MenuModel {
 
 // MARK: - Views
 
-private struct MenuPanelView: View {
+struct MenuPanelView: View {
     @Bindable var model: MenuModel
     private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     private static let recentSlots = 3

@@ -1,5 +1,5 @@
 import AppKit
-import ScreenCaptureKit
+@preconcurrency import ScreenCaptureKit
 
 /// A full-resolution snapshot of one display, taken before the selection overlay appears.
 struct FrozenDisplay {
