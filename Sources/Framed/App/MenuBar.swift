@@ -187,6 +187,18 @@ final class MenuModel {
     func open(_ recent: Recent) { close(); CaptureCoordinator.shared.openFile(recent.url) }
     func reveal(_ recent: Recent) { close(); NSWorkspace.shared.activateFileViewerSelecting([recent.url]) }
     func copy(_ recent: Recent) { close(); Exporter.copyFile(recent.url); MenuBarController.shared.flashConfirmation() }
+    func pin(_ recent: Recent) { close(); CaptureCoordinator.shared.pinFile(recent.url) }
+    func remove(_ recent: Recent) {
+        // Trashed rather than deleted: a saved file may be the only copy.
+        if recent.wasCopied {
+            try? FileManager.default.removeItem(at: recent.url)
+        } else {
+            try? FileManager.default.trashItem(at: recent.url, resultingItemURL: nil)
+        }
+        EditableCopy.forget(recent.url)
+        refresh()
+    }
+
     func openCapturesFolder() { close(); Exporter.revealCapturesFolder() }
     func quit() { NSApp.terminate(nil) }
 
@@ -214,7 +226,7 @@ final class MenuModel {
 
 // MARK: - Views
 
-private struct MenuPanelView: View {
+struct MenuPanelView: View {
     @Bindable var model: MenuModel
     private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     private static let recentSlots = 3
@@ -241,14 +253,27 @@ private struct MenuPanelView: View {
             }
 
             // Missing recents show as empty frames, so the list keeps its shape from the first capture.
-            ForEach(model.recents) { RecentRow(recent: $0, model: model) }
-            ForEach(model.recents.count..<max(Self.recentSlots, model.recents.count), id: \.self) { _ in PlaceholderRow() }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(model.recents) { RecentRow(recent: $0, model: model) }
+                ForEach(model.recents.count..<max(Self.recentSlots, model.recents.count), id: \.self) { _ in
+                    PlaceholderRow().opacity(model.recents.isEmpty ? 0.5 : 1)
+                }
+            }
+            .overlay {
+                if model.recents.isEmpty {
+                    VStack(spacing: 3) {
+                        Text("Nothing on the wall yet").font(.system(size: 13, weight: .semibold, design: .serif)).foregroundStyle(Color.cream)
+                        Text("Press ⇧⌘4 to hang your first capture.").font(.system(size: 11)).foregroundStyle(Color.cream.opacity(0.6))
+                    }
+                }
+            }
 
             PanelDivider().padding(.top, 10).padding(.bottom, 5)
 
             MenuRow(symbol: "power", title: "Launch at Login", action: { model.setLaunchesAtLogin(!model.launchesAtLogin) }) {
                 PanelSwitch(isOn: model.launchesAtLogin)
             }
+            .accessibilityValue(model.launchesAtLogin ? "On" : "Off")
             MenuRow(symbol: "rectangle.portrait.and.arrow.right", title: "Quit Framed", action: model.quit) {
                 Text("⌘Q").foregroundStyle(Color.cream.opacity(0.45))
             }
@@ -295,7 +320,7 @@ private struct MenuPanelView: View {
 }
 
 /// Terracotta split button: the main part repeats the last capture method (also Return), the
-/// chevron opens the dropdown with all three capture modes.
+/// chevron opens the dropdown with all capture modes.
 private struct CaptureSplitButton: View {
     @Bindable var model: MenuModel
     @StateObject private var mainHover = HoverState()
@@ -328,6 +353,7 @@ private struct CaptureSplitButton: View {
             }
             .onHover { chevronHover.isHovering = $0 }
             .help("All capture modes")
+            .accessibilityLabel("All capture modes")
         }
         .buttonStyle(.plain)
         .foregroundStyle(Color.cream)
@@ -338,7 +364,7 @@ private struct CaptureSplitButton: View {
     }
 }
 
-/// The split button's dropdown: the three capture modes in a small framed card.
+/// The split button's dropdown: the capture modes in a small framed card.
 private struct CaptureMenu: View {
     let model: MenuModel
 
@@ -428,12 +454,24 @@ private struct RecentRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .trailing) {
+            if hover.isHovering {
+                HStack(spacing: 2) {
+                    RowAction(symbol: "doc.on.doc", title: "Copy") { model.copy(recent) }
+                    RowAction(symbol: "pin", title: "Pin to Screen") { model.pin(recent) }
+                }
+                .padding(.trailing, 6)
+            }
+        }
         .onHover { hover.isHovering = $0 }
         .onDrag { NSItemProvider(contentsOf: recent.url) ?? NSItemProvider() }
         .contextMenu {
             Button("Open in Editor") { model.open(recent) }
             Button("Copy") { model.copy(recent) }
+            Button("Pin to Screen") { model.pin(recent) }
             if !recent.wasCopied { Button("Show in Finder") { model.reveal(recent) } }
+            Divider()
+            Button(recent.wasCopied ? "Remove" : "Move to Trash") { model.remove(recent) }
         }
         .help(recent.wasCopied ? "Copied to the clipboard" : recent.url.lastPathComponent)
     }
@@ -443,6 +481,29 @@ private struct RecentRow: View {
         guard let date else { return "" }
         if Date.now.timeIntervalSince(date) < 60 { return "Just now" }
         return date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)).capitalizedFirstLetter
+    }
+}
+
+/// A small icon button that shows on a hovered row.
+private struct RowAction: View {
+    let symbol: String
+    let title: String
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Color.cream.opacity(hover.isHovering ? 1 : 0.65))
+                .frame(width: 26, height: 26)
+                .background(hover.isHovering ? Color.terracotta : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.isHovering = $0 }
+        .help(title)
+        .accessibilityLabel(title)
     }
 }
 
@@ -478,8 +539,7 @@ private struct FramedThumbnail<Content: View>: View {
             .background(Color.cream, in: RoundedRectangle(cornerRadius: 2.5))
             .padding(2)
             .background(Color.terracotta, in: RoundedRectangle(cornerRadius: 4))
-            .background(RoundedRectangle(cornerRadius: 4).fill(Color.terracottaDeep).offset(y: 2))
-            .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Color.terracottaDeep).shadow(color: .black.opacity(0.35), radius: 4, y: 1).offset(y: 2))
     }
 }
 

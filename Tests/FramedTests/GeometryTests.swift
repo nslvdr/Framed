@@ -23,6 +23,17 @@ struct GeometryTests {
         #expect(rect == CGRect(x: 0, y: 80, width: 20, height: 20))
     }
 
+    @Test func squareAndCenteredSelectionsKeepTheirShapeAtTheEdges() {
+        let bounds = CGRect(x: 0, y: 0, width: 100, height: 100)
+        func select(_ a: CGPoint, _ b: CGPoint, square: Bool = false, fromCenter: Bool = false) -> CGRect {
+            Geometry.selection(from: a, to: b, square: square, fromCenter: fromCenter, within: bounds)
+        }
+        #expect(select(CGPoint(x: 60, y: 20), CGPoint(x: 20, y: 50)) == CGRect(x: 20, y: 20, width: 40, height: 30))
+        #expect(select(CGPoint(x: 10, y: 80), CGPoint(x: 60, y: 90), square: true) == CGRect(x: 10, y: 80, width: 20, height: 20))
+        #expect(select(CGPoint(x: 50, y: 50), CGPoint(x: 60, y: 70), fromCenter: true) == CGRect(x: 40, y: 30, width: 20, height: 40))
+        #expect(select(CGPoint(x: 10, y: 50), CGPoint(x: 60, y: 50), square: true, fromCenter: true) == CGRect(x: 0, y: 40, width: 20, height: 20))
+    }
+
     @Test func arrowTipLandsOnEndPoint() {
         let end = CGPoint(x: 120, y: 40)
         let path = AnnotationRenderer.arrowPath(from: CGPoint(x: 0, y: 0), to: end, width: 6)

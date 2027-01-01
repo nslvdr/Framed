@@ -52,18 +52,38 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         editorDocument.finishCrop() // export what's on screen, including pending crop adjustments
         switch command {
         case .copy:
-            guard let image = editorDocument.render() else { return }
-            Exporter.copy(image, scale: editorDocument.scale)
-            MenuBarController.shared.flashConfirmation()
-        case .save:
-            guard let image = editorDocument.render() else { return }
-            do {
-                try Exporter.save(image, scale: editorDocument.scale)
-                MenuBarController.shared.flashConfirmation()
-            } catch {
-                NSAlert(error: error).beginSheetModal(for: window!)
+            // Never close on a failed copy: the annotations would be gone with nothing on the clipboard.
+            guard let image = editorDocument.render(), let url = Exporter.copy(image, scale: editorDocument.scale) else {
+                report(CocoaError(.fileWriteUnknown))
                 return
             }
+            EditableCopy.keep(editorDocument, for: url)
+            MenuBarController.shared.flashConfirmation()
+        case .save:
+            guard let image = editorDocument.render() else { return report(CocoaError(.fileWriteUnknown)) }
+            do {
+                EditableCopy.keep(editorDocument, for: try Exporter.save(image, scale: editorDocument.scale))
+                MenuBarController.shared.flashConfirmation()
+            } catch {
+                report(error)
+                return
+            }
+        case .pin:
+            guard let image = editorDocument.render() else { return }
+            // The pin holds on to the document, so editing it again picks up where this left off.
+            PinnedCapture.pin(image, scale: editorDocument.scale, on: window?.screen) { [editorDocument] in
+                CaptureCoordinator.shared.openEditor(editorDocument)
+            }
+        case .copyText:
+            guard let image = editorDocument.render(framed: false), let screen = window?.screen ?? NSScreen.main else { return }
+            Task {
+                do {
+                    CaptureToast.shared.show(text: try await CaptureCoordinator.copyText(in: image), on: screen)
+                } catch {
+                    report(error)
+                }
+            }
+            return
         case .close:
             window?.performClose(nil) // goes through windowShouldClose's confirmation
             return
@@ -71,6 +91,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         close()
+    }
+
+    private func report(_ error: Error) {
+        if let window { NSAlert(error: error).beginSheetModal(for: window) }
     }
 
     /// Asks before throwing away annotations (Esc, ⌘W or the close button).
@@ -117,26 +141,56 @@ private struct EditorView: View {
                     if document.isOptionsVisible {
                         OptionsPopover(document: document)
                             .transition(.scale(scale: 0.92, anchor: .bottom).combined(with: .opacity))
+                    } else if document.showsBackdrop {
+                        BackdropPopover(document: document)
+                            .transition(.scale(scale: 0.92, anchor: .bottom).combined(with: .opacity))
                     }
                     Dock(document: document, perform: perform)
                 }
                 .padding(.bottom, 18)
                 .animation(.snappy(duration: 0.2), value: document.isOptionsVisible)
+                .animation(.snappy(duration: 0.2), value: document.showsBackdrop)
             }
+            .overlay {
+                if document.showsShortcuts {
+                    ZStack {
+                        Color.inkDeep.opacity(0.55).contentShape(Rectangle()).onTapGesture { document.showsShortcuts = false }
+                        ShortcutSheet().transition(.scale(scale: 0.96).combined(with: .opacity))
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .animation(.snappy(duration: 0.2), value: document.showsShortcuts)
             .ignoresSafeArea()
             .environment(\.colorScheme, .dark)
     }
 
     private var titleBar: some View {
-        ZStack {
+        HStack(spacing: 12) {
             HStack(spacing: 6) {
+                Image(systemName: "photo").font(.system(size: 12)).foregroundStyle(Color.sun)
                 Text("Screenshot").foregroundStyle(.secondary)
                 Text(pixelSize).foregroundStyle(.tertiary).monospacedDigit()
+                if let zoom = document.zoomPercent { Text("\(zoom)%").foregroundStyle(.tertiary).monospacedDigit() }
             }
             .font(.system(size: 12.5, weight: .medium))
+            .lineLimit(1)
+            .contentShape(Rectangle())
+            // Like a document window's title icon: drags the finished picture out, leaving the editor open.
+            .onDrag {
+                canvas.endTextEditing()
+                guard let image = document.render(), let url = Exporter.temporaryFile(image, scale: document.scale) else { return NSItemProvider() }
+                return NSItemProvider(contentsOf: url) ?? NSItemProvider()
+            }
+            .help("Drag into another app")
+            .padding(.leading, 90) // clear of the window buttons
+
+            Spacer(minLength: 0)
 
             HStack(spacing: 8) {
-                Spacer()
+                TitleBarButton(symbol: "keyboard", help: "Shortcuts  ?") { document.showsShortcuts.toggle() }
+                TitleBarButton(symbol: "text.viewfinder", help: "Copy Text  ⇧⌘C") { perform(.copyText) }
+                TitleBarButton(symbol: "pin", help: "Pin to Screen  ⌘P") { perform(.pin) }
                 Button { perform(.copy) } label: { Label("Copy", systemImage: "doc.on.doc").shortcutHint("⌘C") }
                     .buttonStyle(PillButtonStyle(prominent: false))
                     .help("Copy to clipboard and close (⌘C)")
@@ -144,6 +198,7 @@ private struct EditorView: View {
                     .buttonStyle(PillButtonStyle(prominent: true))
                     .help("Save to Pictures/Framed and close (⌘S)")
             }
+            .fixedSize()
             .padding(.trailing, 14)
             .focusable(false)
         }
@@ -151,7 +206,7 @@ private struct EditorView: View {
     }
 
     private var pixelSize: String {
-        let crop = document.visibleCrop
+        let crop = document.tool == .crop ? document.visibleCrop : document.outerRect
         return "\(Int((crop.width * document.scale).rounded())) × \(Int((crop.height * document.scale).rounded()))"
     }
 }
@@ -173,7 +228,7 @@ private struct Dock: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(Tool.allCases) { tool in
-                DockButton(symbol: tool.symbol, isOn: document.tool == tool, help: "\(tool.title)  \(String(tool.key).uppercased())") {
+                DockButton(symbol: document.symbol(for: tool), isOn: document.tool == tool, help: "\(tool.title)  \(String(tool.key).uppercased())") {
                     if document.tool == tool {
                         document.showsOptions.toggle()
                     } else {
@@ -187,7 +242,7 @@ private struct Dock: View {
 
             Button { document.showsOptions.toggle() } label: {
                 Circle()
-                    .fill(Color(nsColor: document.color))
+                    .fill(Color(nsColor: document.shownColor))
                     .frame(width: 20, height: 20)
                     .padding(2.5)
                     .overlay(Circle().strokeBorder(Color.ink, lineWidth: 1.5))
@@ -197,7 +252,10 @@ private struct Dock: View {
             .buttonStyle(.plain)
             .disabled(!document.hasStyleOptions)
             .opacity(document.hasStyleOptions ? 1 : 0.35)
+            .accessibilityLabel("Color and size")
             .help("Color & size")
+
+            DockButton(symbol: "photo.artframe", isOn: document.state.backdrop != nil, help: "Frame  F") { document.toggleBackdropOptions() }
 
             DockSeparator()
 
@@ -218,9 +276,49 @@ private struct OptionsPopover: View {
 
     var body: some View {
         HStack(spacing: 14) {
+            if !document.variantOptions.isEmpty { variantChoices }
+            if document.hasStyleOptions {
+                if !document.variantOptions.isEmpty { PopoverSeparator() }
+                styleOptions
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .framedPanel(cornerRadius: 12)
+        .focusable(false)
+    }
+
+    private var variantChoices: some View {
+        HStack(spacing: 4) {
+            ForEach(document.variantOptions) { variant in
+                Button { document.setVariant(variant) } label: {
+                    Group {
+                        // Named where the difference matters: only Cover makes what's under it unrecoverable.
+                        if variant.tool == .pixelate {
+                            Label(variant.title, systemImage: variant.symbol).padding(.horizontal, 9)
+                        } else {
+                            Image(systemName: variant.symbol).frame(width: 30)
+                        }
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.ink)
+                    .frame(height: 26)
+                    .background { if document.variant == variant { ChoiceTile() } }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(variant.hint)
+                .accessibilityLabel(variant.title)
+                .accessibilityAddTraits(document.variant == variant ? .isSelected : [])
+            }
+        }
+    }
+
+    private var styleOptions: some View {
+        HStack(spacing: 14) {
             HStack(spacing: 7) {
-                ForEach(EditorDocument.palette, id: \.self) { color in
-                    let isOn = document.color == color
+                ForEach(Array(zip(Annotation.palette, Annotation.paletteNames)), id: \.1) { color, name in
+                    let isOn = document.shownColor == color
                     Button { document.setColor(color) } label: {
                         Circle()
                             .fill(Color(nsColor: color))
@@ -231,10 +329,13 @@ private struct OptionsPopover: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .help(name)
+                    .accessibilityLabel(name)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
                 }
             }
 
-            Rectangle().fill(Color.ink.opacity(0.14)).frame(width: 1, height: 20)
+            PopoverSeparator()
 
             HStack(spacing: 4) {
                 ForEach(StrokeSize.allCases) { size in
@@ -243,23 +344,115 @@ private struct OptionsPopover: View {
                             .fill(Color.ink)
                             .frame(width: 14, height: [2, 4, 7][size.rawValue])
                             .frame(width: 30, height: 26)
-                            .background {
-                                if document.size == size {
-                                    RoundedRectangle(cornerRadius: 7).fill(Color.sand)
-                                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.clay))
-                                }
-                            }
+                            .background { if document.size == size { ChoiceTile() } }
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help(size.title)
+                    .accessibilityLabel(size.title)
+                    .accessibilityAddTraits(document.size == size ? .isSelected : [])
                 }
             }
         }
+    }
+}
+
+/// The wall behind the picture, the room around it, and whether it hangs in a frame.
+private struct BackdropPopover: View {
+    @Bindable var document: EditorDocument
+    private var backdrop: Backdrop { document.state.backdrop ?? .preferred }
+    private var isOn: Bool { document.state.backdrop != nil }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 7) {
+                Button { document.setBackdrop(nil) } label: {
+                    Image(systemName: "circle.slash")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color.ink.opacity(0.7))
+                        .frame(width: 18, height: 18)
+                        .padding(2.5)
+                        .overlay(Circle().strokeBorder(Color.ink.opacity(isOn ? 0 : 1), lineWidth: 1.5))
+                        .contentShape(Circle())
+                }
+                .help("No background")
+                .accessibilityLabel("No background")
+
+                ForEach(Backdrop.Wall.allCases) { wall in
+                    let isChosen = isOn && backdrop.wall == wall
+                    Button { change { $0.wall = wall } } label: {
+                        Circle()
+                            .fill(LinearGradient(colors: [Color(nsColor: wall.colors.lit), Color(nsColor: wall.colors.edge)], startPoint: .top, endPoint: .bottom))
+                            .overlay(Circle().strokeBorder(Color.ink.opacity(0.2), lineWidth: 0.5))
+                            .frame(width: 18, height: 18)
+                            .padding(2.5)
+                            .overlay(Circle().strokeBorder(Color.ink.opacity(isChosen ? 1 : 0), lineWidth: 1.5))
+                            .contentShape(Circle())
+                    }
+                    .help(wall.title)
+                    .accessibilityLabel(wall.title)
+                    .accessibilityAddTraits(isChosen ? .isSelected : [])
+                }
+            }
+
+            PopoverSeparator()
+
+            HStack(spacing: 4) {
+                ForEach(Backdrop.Room.allCases) { room in
+                    Button { change { $0.room = room } } label: {
+                        // A picture with more or less wall around it.
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(Color.ink)
+                            .frame(width: [14, 11, 7][room.rawValue], height: [9, 7, 4][room.rawValue])
+                            .frame(width: 19, height: 14)
+                            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.ink.opacity(0.55), lineWidth: 1))
+                            .frame(width: 30, height: 26)
+                            .background { if isOn, backdrop.room == room { ChoiceTile() } }
+                            .contentShape(Rectangle())
+                    }
+                    .help("\(room.title) margin")
+                    .accessibilityLabel("\(room.title) margin")
+                }
+            }
+
+            PopoverSeparator()
+
+            Button { change { $0.isHung.toggle() } } label: {
+                Image(systemName: "photo.artframe")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Color.ink)
+                    .frame(width: 32, height: 26)
+                    .background { if isOn, backdrop.isHung { ChoiceTile() } }
+                    .contentShape(Rectangle())
+            }
+            .help("Picture frame")
+            .accessibilityLabel("Picture frame")
+        }
+        .buttonStyle(.plain)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .framedPanel(cornerRadius: 12)
         .focusable(false)
+    }
+
+    private func change(_ edit: (inout Backdrop) -> Void) {
+        var changed = backdrop
+        edit(&changed)
+        document.setBackdrop(changed)
+    }
+}
+
+private struct PopoverSeparator: View {
+    var body: some View {
+        Rectangle().fill(Color.ink.opacity(0.14)).frame(width: 1, height: 20)
+    }
+}
+
+/// Marks the chosen option in a popover.
+private struct ChoiceTile: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 7).fill(Color.sand)
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.clay))
     }
 }
 
@@ -296,6 +489,31 @@ private struct DockButton: View {
         .focusable(false)
         .onHover { hover.isHovering = $0 }
         .help(help)
+        .accessibilityLabel(help.components(separatedBy: "  ")[0])
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// A quiet icon next to Copy and Save.
+private struct TitleBarButton: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(Color.cream.opacity(hover.isHovering ? 1 : 0.7))
+                .frame(width: 30, height: 30)
+                .background(Color.cream.opacity(hover.isHovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.isHovering = $0 }
+        .help(help)
+        .accessibilityLabel(help.components(separatedBy: "  ")[0])
     }
 }
 

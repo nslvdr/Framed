@@ -16,12 +16,28 @@ struct AnnotationEditingTests {
         #expect(!rect.contains(CGPoint(x: 60, y: 40), tolerance: 2)) // interior stays clickable for markup beneath
     }
 
+    @Test func ellipseIsHitOnItsOutlineOnly() {
+        let ellipse = Annotation(kind: .ellipse(CGRect(x: 0, y: 0, width: 100, height: 60)), color: .red)
+        #expect(ellipse.contains(CGPoint(x: 50, y: 1), tolerance: 2))
+        #expect(!ellipse.contains(CGPoint(x: 50, y: 30), tolerance: 2))
+        #expect(!ellipse.contains(CGPoint(x: 2, y: 2), tolerance: 2)) // its box's corner isn't part of it
+    }
+
     @Test func draggingACornerKeepsTheOppositeCornerFixed() {
         let rect = Annotation(kind: .rect(CGRect(x: 10, y: 10, width: 100, height: 60)), color: .red)
         let resized = rect.movingHandle(2, to: CGPoint(x: 150, y: 100)) // bottom-right
         guard case .rect(let r) = resized.kind else { Issue.record("kind changed"); return }
         #expect(r == CGRect(x: 10, y: 10, width: 140, height: 90))
         #expect(resized.id == rect.id)
+    }
+
+    @Test func shiftSnapsArrowsAndSquaresRectangles() {
+        let arrow = Annotation(kind: .arrow(from: .zero, to: CGPoint(x: 50, y: 50)), color: .red)
+        guard case .arrow(_, let tip) = arrow.movingHandle(1, to: CGPoint(x: 80, y: 6), constrained: true).kind else { return }
+        #expect(abs(tip.y) < 0.001 && abs(tip.x - 80) < 0.001)
+        let rect = Annotation(kind: .rect(CGRect(x: 10, y: 10, width: 100, height: 60)), color: .red)
+        guard case .rect(let square) = rect.movingHandle(2, to: CGPoint(x: 60, y: 90), constrained: true).kind else { return }
+        #expect(square == CGRect(x: 10, y: 10, width: 50, height: 50))
     }
 
     @Test func movingAnAnnotationIsOneUndoStep() throws {

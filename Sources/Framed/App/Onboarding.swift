@@ -140,7 +140,7 @@ final class OnboardingModel {
 
 /// "Gallery wall" design: each step hangs as a framed picture (cream mat, terracotta frame, like
 /// the app icon) on the ink wall.
-private struct OnboardingView: View {
+struct OnboardingView: View {
     @Bindable var model: OnboardingModel
 
     var body: some View {

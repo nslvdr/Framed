@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import Framed
 
@@ -14,6 +14,19 @@ struct ExporterTests {
             try FileManager.default.setAttributes([.creationDate: base.addingTimeInterval(offset)], ofItemAtPath: url.path)
         }
         return folder
+    }
+
+    @MainActor @Test func filesRememberTheirScale() throws {
+        let ctx = CGContext(data: nil, width: 40, height: 20, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let image = try #require(ctx.makeImage())
+        for scale in [CGFloat(1), 2] {
+            let url = try #require(Exporter.temporaryFile(image, scale: scale))
+            defer { try? FileManager.default.removeItem(at: url) }
+            let read = try #require(Exporter.read(url))
+            #expect(read.scale == scale)
+            #expect(read.image.width == 40)
+        }
     }
 
     @Test func recentCapturesMergeFoldersNewestPNGsFirst() throws {
