@@ -1,7 +1,7 @@
 import AppKit
 
 enum EditorCommand {
-    case copy, save, close, undo, redo
+    case copy, save, close, undo, redo, copyText, pin
 }
 
 /// Interactive editing surface, drawn over the editor's background. Fits the visible region
@@ -30,6 +30,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private var textOrigin: CGPoint = .zero
     /// The text annotation being re-edited, hidden while its field is open.
     private var editingTextID: UUID?
+    /// How far the user has zoomed in beyond the fitted size (1), and how far the view is moved.
+    private var magnification: CGFloat = 1
+    private var pan = CGPoint.zero
 
     init(document: EditorDocument) {
         self.document = document
@@ -79,22 +82,83 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     /// What's shown: the region, plus the backdrop around it (out of the way while cropping).
     private var shownRect: CGRect { document.tool == .crop ? document.imageBounds : document.outerRect }
 
-    /// Image points → view points. Centers the region in the free area at its real size, or smaller to fit.
-    private var transform: CGAffineTransform {
-        let region = shownRect
+    private var available: CGRect {
         let i = Self.insets
-        let available = CGRect(x: i.left, y: i.top, width: bounds.width - i.left - i.right, height: bounds.height - i.top - i.bottom)
-        guard region.width > 0, region.height > 0, available.width > 0, available.height > 0 else { return .identity }
-        // Shrinks to fit, but barely enlarges: past their real size, small captures only turn blurry.
-        let limit = min(max(480 / max(region.width, region.height), 1), 2)
-        let zoom = min(available.width / region.width, available.height / region.height, limit)
-        let origin = CGPoint(x: (available.midX - region.width * zoom / 2).rounded(), y: (available.midY - region.height * zoom / 2).rounded())
+        return CGRect(x: i.left, y: i.top, width: bounds.width - i.left - i.right, height: bounds.height - i.top - i.bottom)
+    }
+
+    /// The zoom at which everything fits the free area. Shrinks to fit, but barely enlarges: past
+    /// their real size, small captures only turn blurry.
+    private var fittedZoom: CGFloat {
+        let shown = shownRect, available = available
+        guard shown.width > 0, shown.height > 0, available.width > 0, available.height > 0 else { return 1 }
+        let limit = min(max(480 / max(shown.width, shown.height), 1), 2)
+        return min(available.width / shown.width, available.height / shown.height, limit)
+    }
+
+    /// Image points → view points. Centers what's shown in the free area, unless zoomed in and moved.
+    private var transform: CGAffineTransform {
+        let shown = shownRect, available = available
+        let zoom = fittedZoom * magnification
+        let room = panRoom(zoom: zoom)
+        let x = min(max(pan.x, -room.width), room.width), y = min(max(pan.y, -room.height), room.height)
+        let origin = CGPoint(x: (available.midX - shown.width * zoom / 2 + x).rounded(), y: (available.midY - shown.height * zoom / 2 + y).rounded())
         return CGAffineTransform(translationX: origin.x, y: origin.y)
             .scaledBy(x: zoom, y: zoom)
-            .translatedBy(x: -region.minX, y: -region.minY)
+            .translatedBy(x: -shown.minX, y: -shown.minY)
+    }
+
+    /// How far the image can move from the center before its edge enters the free area.
+    private func panRoom(zoom: CGFloat) -> CGSize {
+        CGSize(width: max(0, (shownRect.width * zoom - available.width) / 2), height: max(0, (shownRect.height * zoom - available.height) / 2))
     }
 
     private var zoom: CGFloat { transform.a }
+
+    // MARK: Zooming
+
+    /// Zooms by `factor`, keeping the image point under `anchor` (view coordinates) in place.
+    private func magnify(by factor: CGFloat, around anchor: CGPoint) {
+        let imagePoint = anchor.applying(transform.inverted())
+        let target = min(max(magnification * factor, 1), max(8 / fittedZoom, 1))
+        guard target != magnification else { return }
+        endTextEditing()
+        magnification = target
+        pan = .zero
+        let moved = imagePoint.applying(transform)
+        movePan(to: CGPoint(x: anchor.x - moved.x, y: anchor.y - moved.y))
+        document.zoomPercent = magnification == 1 ? nil : Int((zoom * 100).rounded())
+    }
+
+    private func movePan(to target: CGPoint) {
+        let room = panRoom(zoom: fittedZoom * magnification)
+        pan = CGPoint(x: min(max(target.x, -room.width), room.width), y: min(max(target.y, -room.height), room.height))
+        needsDisplay = true
+    }
+
+    override func magnify(with event: NSEvent) {
+        magnify(by: 1 + event.magnification, around: convert(event.locationInWindow, from: nil))
+    }
+
+    /// Two-finger double-tap: zoom in there, or back out.
+    override func smartMagnify(with event: NSEvent) {
+        magnify(by: magnification > 1 ? 0 : 2.5, around: convert(event.locationInWindow, from: nil))
+    }
+
+    /// Scrolling moves a zoomed image; with ⌘ it zooms.
+    override func scrollWheel(with event: NSEvent) {
+        let step: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 12
+        if event.modifierFlags.contains(.command) {
+            magnify(by: exp(event.scrollingDeltaY * step * 0.008), around: convert(event.locationInWindow, from: nil))
+        } else if magnification > 1, gesture == nil {
+            endTextEditing()
+            movePan(to: CGPoint(x: pan.x + event.scrollingDeltaX * step, y: pan.y + event.scrollingDeltaY * step))
+        }
+    }
+
+    private func magnifyAroundCenter(by factor: CGFloat) {
+        magnify(by: factor, around: CGPoint(x: available.midX, y: available.midY))
+    }
 
     private func imagePoint(_ event: NSEvent, clamped: Bool = true) -> CGPoint {
         let p = convert(event.locationInWindow, from: nil).applying(transform.inverted())
@@ -109,6 +173,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let transform = transform
         let card = shownRect.applying(transform)
+        ctx.clip(to: CGRect(x: 0, y: Self.insets.top - 8, width: bounds.width, height: bounds.height)) // a zoomed image stays out of the title bar
 
         // The shadow is drawn around the image only, so see-through corners (window captures) show
         // the wall behind them, as they will in the exported file.
@@ -124,7 +189,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         ctx.saveGState()
         ctx.clip(to: card)
         ctx.concatenate(transform)
-        ctx.interpolationQuality = .high
+        ctx.interpolationQuality = zoom > 3 ? .none : .high // up close, show the actual pixels
         if document.tool == .crop {
             document.drawContent(in: ctx, shadowScale: transform.a)
         } else {
@@ -534,6 +599,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         case ([.command], "s"): onCommand(.save)
         case ([.command], "w"): onCommand(.close)
         case ([.command], "d") where textField == nil: document.duplicateSelected()
+        case ([.command], "="), ([.command], "+"), ([.command, .shift], "+"), ([.command, .shift], "="): magnifyAroundCenter(by: 1.5)
+        case ([.command], "-"): magnifyAroundCenter(by: 1 / 1.5)
+        case ([.command], "0"): magnifyAroundCenter(by: 0)
+        case ([.command, .shift], "c"): onCommand(.copyText)
+        case ([.command], "p"): onCommand(.pin)
         case ([.command], "z"): undo()
         case ([.command, .shift], "z"): redo()
         default: return super.performKeyEquivalent(with: event)

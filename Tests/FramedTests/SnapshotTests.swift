@@ -46,7 +46,8 @@ struct SnapshotTests {
         tool.waitUntilExit()
         if !FileManager.default.fileExists(atPath: url.path) {
             print("screencapture failed for \(name)")
-            try write(try #require(window.contentView), name)
+            let content = try #require(window.contentView)
+            try write(content, name)
         }
     }
 
@@ -122,7 +123,8 @@ struct SnapshotTests {
             let doc = EditorDocument(image: image, scale: 2)
             doc.setBackdrop(backdrop)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try #require(Exporter.pngData(try #require(doc.render()), scale: 2)).write(to: folder.appending(path: "\(name).png"))
+            let image = try #require(doc.render())
+            try #require(Exporter.pngData(image, scale: 2)).write(to: folder.appending(path: "\(name).png"))
         }
         let sheet = CGSize(width: 1400, height: 1560)
         let ctx = CGContext(data: nil, width: Int(sheet.width), height: Int(sheet.height), bitsPerComponent: 8, bytesPerRow: 0,
@@ -134,7 +136,8 @@ struct SnapshotTests {
             ctx.draw(image, in: CGRect(x: CGFloat(index % 2) * 700 + 10, y: sheet.height - CGFloat(index / 2 + 1) * 390 + 5,
                                        width: 380 * CGFloat(image.width) / CGFloat(image.height), height: 380))
         }
-        let rep = NSBitmapImageRep(cgImage: try #require(ctx.makeImage()))
+        let sheetImage = try #require(ctx.makeImage())
+        let rep = NSBitmapImageRep(cgImage: sheetImage)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try #require(rep.representation(using: .png, properties: [:])).write(to: folder.appending(path: "export-walls.png"))
         try export("export-wide", Self.page(width: 2000, height: 400), Backdrop(wall: .ink, room: .snug, isHung: true))
@@ -152,13 +155,13 @@ struct SnapshotTests {
     }
 
     /// The overlay is transparent, so it's composited over the page it would be covering.
-    private func snapshotOverlay(_ name: String, windowMode: Bool = false, _ interact: (OverlayView, NSWindow) -> Void) throws {
+    private func snapshotOverlay(_ name: String, mode: CaptureMode = .area, _ interact: (OverlayView, NSWindow) -> Void) throws {
         let frame = CGRect(x: 0, y: 0, width: 900, height: 560)
         let image = Self.page(width: 1800, height: 1120)
         let overlay = OverlayView(frame: frame, frozen: image, windows: [
             WindowTarget(id: 1, frame: CGRect(x: 180, y: 120, width: 420, height: 300), appName: "Safari"),
         ])
-        overlay.windowMode = windowMode
+        overlay.mode = mode
         let root = NSImageView(frame: frame)
         root.image = NSImage(cgImage: image, size: frame.size)
         root.addSubview(overlay)
@@ -179,13 +182,17 @@ struct SnapshotTests {
             overlay.mouseDown(with: mouse(.leftMouseDown, 120, 430, in: window))
             overlay.mouseDragged(with: mouse(.leftMouseDragged, 520, 180, in: window))
         }
-        try snapshotOverlay("overlay-window", windowMode: true) { overlay, window in
+        try snapshotOverlay("overlay-window", mode: .window) { overlay, window in
             overlay.mouseMoved(with: mouse(.mouseMoved, 300, 200, in: window))
         }
     }
 
     @Test func toast() async throws {
-        try await capture(CaptureToastView(image: Self.page(width: 1000, height: 640), url: folder), "toast")
+        try await capture(HStack {
+            CaptureToastView(image: Self.page(width: 1000, height: 640), url: folder)
+            TextToastView(text: try await TextRecognizer.text(in: Self.page(width: 1000, height: 640)))
+            TextToastView(text: "")
+        }, "toast")
     }
 
     @Test func onboarding() async throws {

@@ -49,6 +49,8 @@ final class EditorDocument {
     private(set) var size: StrokeSize = .medium
     private(set) var hideStyle: HideStyle = .pixelate
     private(set) var selectedID: UUID?
+    /// The canvas's zoom, shown in the title bar while zoomed in.
+    var zoomPercent: Int?
     /// Whether the color/size popover above the dock is open.
     var showsOptions = false { didSet { if showsOptions { showsBackdrop = false } } }
     /// Whether the backdrop popover is open instead.
@@ -288,9 +290,9 @@ final class EditorDocument {
         }
     }
 
-    /// Renders the cropped, annotated and framed result at full pixel resolution.
-    func render() -> CGImage? {
-        let outer = outerRect
+    /// Renders the cropped, annotated and framed result at full pixel resolution (`framed: false` leaves the backdrop out).
+    func render(framed: Bool = true) -> CGImage? {
+        let outer = framed ? outerRect : state.crop
         let width = Int((outer.width * scale).rounded()), height = Int((outer.height * scale).rounded())
         let space = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
         guard width > 0, height > 0,
@@ -304,7 +306,7 @@ final class EditorDocument {
 
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
-        drawFramed(in: ctx, shadowScale: scale)
+        if framed { drawFramed(in: ctx, shadowScale: scale) } else { drawContent(in: ctx, shadowScale: scale) }
         NSGraphicsContext.restoreGraphicsState()
         return ctx.makeImage()
     }

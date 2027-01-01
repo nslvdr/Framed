@@ -29,18 +29,20 @@ final class OverlayWindow: NSPanel {
 /// Selection UI over the live screen; `frozen` (taken at hotkey time) is what gets captured and
 /// feeds the loupe. Nothing is drawn until the user drags. Drag selects an area (hold Space to move
 /// it, Shift for a square, Option to grow it from its center); Space toggles window mode (click a
-/// highlighted window); Esc or a right-click cancels. Coordinates are view-local (y up).
+/// highlighted window) and T text mode (copies the text in the area); Esc or a right-click cancels. Coordinates are view-local (y up).
 final class OverlayView: NSView {
     enum Outcome {
         case area(CGRect)
+        /// An area to copy the text from.
+        case text(CGRect)
         case window(WindowTarget)
     }
 
     private let frozen: CGImage
     private let windows: [WindowTarget]
     var onFinish: (Outcome?) -> Void = { _ in }
-    /// Space was pressed; the coordinator flips `windowMode` on every display's overlay.
-    var onToggleWindowMode: () -> Void = {}
+    /// Space (window) or T (text) was pressed; the coordinator switches every display's overlay.
+    var onToggleMode: (CaptureMode) -> Void = { _ in }
 
     private var dragStart: CGPoint?
     /// Space is held during a drag: the whole selection follows the mouse instead of resizing.
@@ -49,7 +51,9 @@ final class OverlayView: NSView {
     private var hovered: WindowTarget?
     private var mouse: CGPoint?
 
-    var windowMode = false {
+    private var windowMode: Bool { mode == .window }
+
+    var mode = CaptureMode.area {
         didSet {
             selection = nil
             if window?.isKeyWindow == true || mouse != nil { currentCursor.set() }
@@ -85,7 +89,13 @@ final class OverlayView: NSView {
 
     override func cursorUpdate(with event: NSEvent) { currentCursor.set() }
 
-    private var currentCursor: NSCursor { windowMode ? .pointingHand : .crosshair }
+    private var currentCursor: NSCursor {
+        switch mode {
+        case .window: .pointingHand
+        case .text: .iBeam
+        case .area, .screen: .crosshair
+        }
+    }
 
     override func mouseMoved(with event: NSEvent) {
         currentCursor.set()
@@ -150,7 +160,7 @@ final class OverlayView: NSView {
         if windowMode {
             if let hovered { onFinish(.window(hovered)) }
         } else if let selection, selection.width >= 3, selection.height >= 3 {
-            onFinish(.area(selection))
+            onFinish(mode == .text ? .text(selection) : .area(selection))
         } else {
             self.selection = nil // a click or tiny drag: keep waiting for a real selection
             needsDisplay = true
@@ -161,7 +171,8 @@ final class OverlayView: NSView {
         switch event.keyCode {
         case 53: onFinish(nil) // Esc
         case 49 where dragStart != nil: isMovingSelection = selection != nil // Space, held during a drag
-        case 49 where !event.isARepeat: onToggleWindowMode() // Space toggles window mode, like the system tool
+        case 49 where !event.isARepeat: onToggleMode(.window) // Space toggles window mode, like the system tool
+        case _ where event.charactersIgnoringModifiers?.lowercased() == "t" && dragStart == nil && !event.isARepeat: onToggleMode(.text)
         default: break
         }
     }
@@ -189,7 +200,7 @@ final class OverlayView: NSView {
             ctx.stroke(selection.insetBy(dx: -1.5, dy: -1.5))
             ctx.setStrokeColor(.white)
             ctx.stroke(selection.insetBy(dx: -0.5, dy: -0.5))
-            drawBadge(pixelSize(of: selection), below: selection)
+            drawBadge(mode == .text ? "Copy text" : pixelSize(of: selection), below: selection)
             if let mouse, !isMovingSelection { drawLoupe(at: mouse, in: ctx) }
         } else if let hovered {
             let highlight = hovered.frame.intersection(bounds)

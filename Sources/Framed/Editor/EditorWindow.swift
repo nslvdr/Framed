@@ -67,6 +67,19 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 NSAlert(error: error).beginSheetModal(for: window!)
                 return
             }
+        case .pin:
+            guard let image = editorDocument.render() else { return }
+            PinnedCapture.pin(image, scale: editorDocument.scale, on: window?.screen)
+        case .copyText:
+            guard let image = editorDocument.render(framed: false), let screen = window?.screen ?? NSScreen.main else { return }
+            Task {
+                do {
+                    CaptureToast.shared.show(text: try await CaptureCoordinator.copyText(in: image), on: screen)
+                } catch {
+                    if let window { NSAlert(error: error).beginSheetModal(for: window) }
+                }
+            }
+            return
         case .close:
             window?.performClose(nil) // goes through windowShouldClose's confirmation
             return
@@ -139,11 +152,14 @@ private struct EditorView: View {
             HStack(spacing: 6) {
                 Text("Screenshot").foregroundStyle(.secondary)
                 Text(pixelSize).foregroundStyle(.tertiary).monospacedDigit()
+                if let zoom = document.zoomPercent { Text("\(zoom)%").foregroundStyle(.tertiary).monospacedDigit() }
             }
             .font(.system(size: 12.5, weight: .medium))
 
             HStack(spacing: 8) {
                 Spacer()
+                TitleBarButton(symbol: "text.viewfinder", help: "Copy Text  ⇧⌘C") { perform(.copyText) }
+                TitleBarButton(symbol: "pin", help: "Pin to Screen  ⌘P") { perform(.pin) }
                 Button { perform(.copy) } label: { Label("Copy", systemImage: "doc.on.doc").shortcutHint("⌘C") }
                     .buttonStyle(PillButtonStyle(prominent: false))
                     .help("Copy to clipboard and close (⌘C)")
@@ -426,6 +442,29 @@ private struct DockButton: View {
         .help(help)
         .accessibilityLabel(help.components(separatedBy: "  ")[0])
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// A quiet icon next to Copy and Save.
+private struct TitleBarButton: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(Color.cream.opacity(hover.isHovering ? 1 : 0.7))
+                .frame(width: 30, height: 30)
+                .background(Color.cream.opacity(hover.isHovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.isHovering = $0 }
+        .help(help)
+        .accessibilityLabel(help.components(separatedBy: "  ")[0])
     }
 }
 

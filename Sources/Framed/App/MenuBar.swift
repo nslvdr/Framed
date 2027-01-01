@@ -187,6 +187,7 @@ final class MenuModel {
     func open(_ recent: Recent) { close(); CaptureCoordinator.shared.openFile(recent.url) }
     func reveal(_ recent: Recent) { close(); NSWorkspace.shared.activateFileViewerSelecting([recent.url]) }
     func copy(_ recent: Recent) { close(); Exporter.copyFile(recent.url); MenuBarController.shared.flashConfirmation() }
+    func pin(_ recent: Recent) { close(); CaptureCoordinator.shared.pinFile(recent.url) }
     func openCapturesFolder() { close(); Exporter.revealCapturesFolder() }
     func quit() { NSApp.terminate(nil) }
 
@@ -295,7 +296,7 @@ struct MenuPanelView: View {
 }
 
 /// Terracotta split button: the main part repeats the last capture method (also Return), the
-/// chevron opens the dropdown with all three capture modes.
+/// chevron opens the dropdown with all capture modes.
 private struct CaptureSplitButton: View {
     @Bindable var model: MenuModel
     @StateObject private var mainHover = HoverState()
@@ -338,7 +339,7 @@ private struct CaptureSplitButton: View {
     }
 }
 
-/// The split button's dropdown: the three capture modes in a small framed card.
+/// The split button's dropdown: the capture modes in a small framed card.
 private struct CaptureMenu: View {
     let model: MenuModel
 
@@ -433,6 +434,7 @@ private struct RecentRow: View {
         .contextMenu {
             Button("Open in Editor") { model.open(recent) }
             Button("Copy") { model.copy(recent) }
+            Button("Pin to Screen") { model.pin(recent) }
             if !recent.wasCopied { Button("Show in Finder") { model.reveal(recent) } }
         }
         .help(recent.wasCopied ? "Copied to the clipboard" : recent.url.lastPathComponent)

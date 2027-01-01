@@ -12,7 +12,6 @@ final class CaptureToast {
     private var dismissal: Task<Void, Never>?
 
     func show(_ image: CGImage, url: URL, on screen: NSScreen) {
-        close()
         let view = CaptureToastView(image: image, url: url,
                                     onOpen: { [weak self] in
                                         self?.close()
@@ -22,6 +21,16 @@ final class CaptureToast {
                                         // Stays for as long as the mouse is on it.
                                         if hovering { self?.dismissal?.cancel() } else { self?.scheduleDismissal() }
                                     })
+        present(view, on: screen)
+    }
+
+    /// Confirms copied text by showing its first lines; an empty string means none was found.
+    func show(text: String, on screen: NSScreen) {
+        present(TextToastView(text: text), on: screen)
+    }
+
+    private func present(_ view: some View, on screen: NSScreen) {
+        close()
         let host = NSHostingView(rootView: view)
         let size = host.fittingSize
         let visible = screen.visibleFrame
@@ -33,6 +42,7 @@ final class CaptureToast {
         panel.hasShadow = false // the frame draws its own
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
+        panel.canHide = false // Framed hides itself when its last editor closes
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.sharingType = .none // never part of the next capture
         panel.contentView = host
@@ -106,6 +116,31 @@ struct CaptureToastView: View {
         }
         .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
         .accessibilityLabel("Screenshot copied. Open it in the editor.")
+        .padding(24) // room for the shadow
+        .environment(\.colorScheme, .light)
+    }
+}
+
+struct TextToastView: View {
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            if !text.isEmpty {
+                Text(text)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.ink.opacity(0.75))
+                    .lineLimit(4)
+                    .frame(maxWidth: 230, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Label(text.isEmpty ? "No text found" : "Text copied", systemImage: text.isEmpty ? "text.magnifyingglass" : "checkmark")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(Color.ink)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .framedPanel(cornerRadius: 5, frameWidth: 5)
         .padding(24) // room for the shadow
         .environment(\.colorScheme, .light)
     }
