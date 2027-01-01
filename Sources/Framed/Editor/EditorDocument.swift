@@ -95,6 +95,12 @@ final class EditorDocument {
     /// What ends up in the exported file, in image points: the crop plus the backdrop around it.
     var outerRect: CGRect { state.backdrop?.outerRect(around: state.crop, scale: scale) ?? state.crop }
 
+    /// Whether the crop still has any of the see-through corners. Without, it's a picture like any other.
+    var showsClearCorners: Bool {
+        let crop = state.crop, all = imageBounds
+        return hasClearCorners && (crop.minX == all.minX || crop.maxX == all.maxX) && (crop.minY == all.minY || crop.maxY == all.maxY)
+    }
+
     /// Puts the picture on a backdrop (or takes it off), and remembers the look for the next capture.
     func setBackdrop(_ backdrop: Backdrop?) {
         guard backdrop != state.backdrop else { return }
@@ -323,7 +329,7 @@ final class EditorDocument {
     private func drawFramed(in ctx: CGContext, shadowScale: CGFloat) {
         let content = { self.drawContent(in: ctx, shadowScale: shadowScale) }
         guard let backdrop = state.backdrop else { return content() }
-        backdrop.draw(around: state.crop, scale: scale, shadowScale: shadowScale, hasClearCorners: hasClearCorners, in: ctx, content: content)
+        backdrop.draw(around: state.crop, scale: scale, shadowScale: shadowScale, hasClearCorners: showsClearCorners, in: ctx, content: content)
     }
 
     /// The image and markup alone.
@@ -336,7 +342,7 @@ final class EditorDocument {
     func drawBase(in ctx: CGContext, shadowScale: CGFloat) {
         let picture = { AnnotationRenderer.drawImage(self.image, in: self.imageBounds, ctx: ctx) }
         guard let backdrop = state.backdrop else { return picture() }
-        backdrop.draw(around: state.crop, scale: scale, shadowScale: shadowScale, hasClearCorners: hasClearCorners, in: ctx, content: picture)
+        backdrop.draw(around: state.crop, scale: scale, shadowScale: shadowScale, hasClearCorners: showsClearCorners, in: ctx, content: picture)
     }
 
     func drawMarkup(in ctx: CGContext, shadowScale: CGFloat, draft: Annotation? = nil, hiding hiddenID: UUID? = nil) {

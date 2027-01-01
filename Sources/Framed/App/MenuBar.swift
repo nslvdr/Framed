@@ -539,8 +539,7 @@ private struct FramedThumbnail<Content: View>: View {
             .background(Color.cream, in: RoundedRectangle(cornerRadius: 2.5))
             .padding(2)
             .background(Color.terracotta, in: RoundedRectangle(cornerRadius: 4))
-            .background(RoundedRectangle(cornerRadius: 4).fill(Color.terracottaDeep).offset(y: 2))
-            .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Color.terracottaDeep).shadow(color: .black.opacity(0.35), radius: 4, y: 1).offset(y: 2))
     }
 }
 

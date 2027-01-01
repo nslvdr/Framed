@@ -241,7 +241,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         ctx.saveGState()
         ctx.concatenate(transform)
         let picture = region
-        let radius = document.tool == .crop ? 0 : document.state.backdrop?.cornerRadius(of: picture, hasClearCorners: document.hasClearCorners) ?? 0
+        let radius = document.tool == .crop ? 0 : document.state.backdrop?.cornerRadius(of: picture, hasClearCorners: document.showsClearCorners) ?? 0
         ctx.addPath(CGPath(roundedRect: picture, cornerWidth: radius, cornerHeight: radius, transform: nil))
         ctx.clip()
         document.drawMarkup(in: ctx, shadowScale: transform.a, draft: draft, hiding: editingTextID)

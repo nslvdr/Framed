@@ -33,6 +33,17 @@ struct BackdropTests {
         #expect(wall.redComponent < 0.4)
     }
 
+    @Test func croppingAwayAWindowsCornersRoundsThePictureAgain() {
+        let ctx = CGContext(data: nil, width: 200, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let doc = EditorDocument(image: ctx.makeImage()!, scale: 2) // all see-through, corners included
+        #expect(doc.showsClearCorners)
+        doc.setCrop(CGRect(x: 0, y: 20, width: 100, height: 40))
+        #expect(!doc.showsClearCorners)
+        doc.setCrop(CGRect(x: 0, y: 0, width: 50, height: 50))
+        #expect(doc.showsClearCorners)
+    }
+
     @Test func framingIsUndoableAndFollowsTheCrop() {
         let doc = makeDocument()
         doc.setBackdrop(Backdrop())

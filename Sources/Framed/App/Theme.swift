@@ -38,8 +38,8 @@ extension View {
             .padding(frameWidth)
             .background(Color.terracotta, in: frame)
             .overlay(frame.strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: .center)))
-            .background(frame.fill(Color.terracottaDeep).offset(y: 3))
-            .shadow(color: .black.opacity(0.45), radius: 14, y: 10)
+            // On the frame's own shape: around the whole panel, every button and label inside would cast one too.
+            .background(frame.fill(Color.terracottaDeep).shadow(color: .black.opacity(0.45), radius: 14, y: 8).offset(y: 3))
     }
 }
 
