@@ -116,9 +116,11 @@ struct Annotation: Identifiable {
         .systemFont(ofSize: 24 * size.factor, weight: .bold)
     }
 
-    var textAttributes: [NSAttributedString.Key: Any] {
+    var textAttributes: [NSAttributedString.Key: Any] { textAttributes(shadowScale: 1) }
+
+    func textAttributes(shadowScale: CGFloat) -> [NSAttributedString.Key: Any] {
         let shadow = NSShadow()
-        shadow.shadowBlurRadius = 3
+        shadow.shadowBlurRadius = 3 * shadowScale
         shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
         return [.font: Self.font(for: size), .foregroundColor: color, .shadow: shadow]
     }
@@ -242,9 +244,10 @@ struct Annotation: Identifiable {
 }
 
 /// Draws annotations into a context whose coordinate space is y-down (flipped)
-/// and whose current NSGraphicsContext is flipped too (needed for text).
+/// and whose current NSGraphicsContext is flipped too (needed for text). Shadows ignore the
+/// context's scale, so `shadowScale` gives them the same size on screen and in the exported file.
 enum AnnotationRenderer {
-    static func draw(_ annotation: Annotation, in ctx: CGContext, pixelated: CGImage?, imageBounds: CGRect) {
+    static func draw(_ annotation: Annotation, in ctx: CGContext, pixelated: @autoclosure () -> CGImage?, imageBounds: CGRect, shadowScale: CGFloat = 1) {
         let color = annotation.color.cgColor
         let softShadow = NSColor.black.withAlphaComponent(0.3).cgColor
         ctx.saveGState()
@@ -252,13 +255,13 @@ enum AnnotationRenderer {
 
         switch annotation.kind {
         case .arrow(let from, let to):
-            ctx.setShadow(offset: CGSize(width: 0, height: -1), blur: 3, color: softShadow)
+            ctx.setShadow(offset: CGSize(width: 0, height: -shadowScale), blur: 3 * shadowScale, color: softShadow)
             ctx.addPath(arrowPath(from: from, to: to, width: annotation.lineWidth))
             ctx.setFillColor(color)
             ctx.fillPath()
 
         case .rect(let rect):
-            ctx.setShadow(offset: CGSize(width: 0, height: -1), blur: 3, color: softShadow)
+            ctx.setShadow(offset: CGSize(width: 0, height: -shadowScale), blur: 3 * shadowScale, color: softShadow)
             ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 4, cornerHeight: 4, transform: nil))
             ctx.setStrokeColor(color)
             ctx.setLineWidth(annotation.lineWidth)
@@ -273,7 +276,7 @@ enum AnnotationRenderer {
             stroke(points, in: ctx, color: annotation.color.withAlphaComponent(0.4).cgColor, width: annotation.lineWidth)
 
         case .pixelate(let rect):
-            guard let pixelated else { return }
+            guard let pixelated = pixelated() else { return }
             ctx.clip(to: rect)
             drawImage(pixelated, in: imageBounds, ctx: ctx)
 
@@ -284,7 +287,7 @@ enum AnnotationRenderer {
         case .step(let center, let number):
             let radius = annotation.stepRadius
             let circle = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-            ctx.setShadow(offset: CGSize(width: 0, height: -1), blur: 3, color: NSColor.black.withAlphaComponent(0.35).cgColor)
+            ctx.setShadow(offset: CGSize(width: 0, height: -shadowScale), blur: 3 * shadowScale, color: NSColor.black.withAlphaComponent(0.35).cgColor)
             ctx.setFillColor(color)
             ctx.fillEllipse(in: circle)
             ctx.setShadow(offset: .zero, blur: 0, color: nil)
@@ -299,7 +302,7 @@ enum AnnotationRenderer {
             label.draw(at: CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2))
 
         case .text(let origin, let string):
-            NSAttributedString(string: string, attributes: annotation.textAttributes).draw(at: origin)
+            NSAttributedString(string: string, attributes: annotation.textAttributes(shadowScale: shadowScale)).draw(at: origin)
         }
     }
 

@@ -73,11 +73,15 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     // MARK: Coordinate mapping
 
+    /// The part of the image that can be drawn on.
     private var region: CGRect { document.tool == .crop ? document.imageBounds : document.state.crop }
+
+    /// What's shown: the region, plus the backdrop around it (out of the way while cropping).
+    private var shownRect: CGRect { document.tool == .crop ? document.imageBounds : document.outerRect }
 
     /// Image points → view points. Centers the region in the free area at its real size, or smaller to fit.
     private var transform: CGAffineTransform {
-        let region = region
+        let region = shownRect
         let i = Self.insets
         let available = CGRect(x: i.left, y: i.top, width: bounds.width - i.left - i.right, height: bounds.height - i.top - i.bottom)
         guard region.width > 0, region.height > 0, available.width > 0, available.height > 0 else { return .identity }
@@ -104,7 +108,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let transform = transform
-        let card = region.applying(transform)
+        let card = shownRect.applying(transform)
 
         // The shadow is drawn around the image only, so see-through corners (window captures) show
         // the wall behind them, as they will in the exported file.
@@ -121,7 +125,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         ctx.clip(to: card)
         ctx.concatenate(transform)
         ctx.interpolationQuality = .high
-        document.drawContent(in: ctx, draft: draft, hiding: editingTextID)
+        if document.tool == .crop {
+            document.drawContent(in: ctx, shadowScale: transform.a)
+        } else {
+            document.drawFramed(in: ctx, shadowScale: transform.a, draft: draft, hiding: editingTextID)
+        }
         ctx.restoreGState()
 
         if document.tool == .crop { drawCropOverlay(card: card, in: ctx) }
@@ -232,6 +240,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     override func mouseDown(with event: NSEvent) {
         document.showsOptions = false
+        document.showsBackdrop = false
         if textField != nil {
             endTextEditing()
             if document.tool == .text { return } // with the Text tool, a click just finishes the text
@@ -537,6 +546,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         case 53: // Esc: abort a drag, close the popover, deselect, leave crop mode, then close the editor
             if gesture != nil { abortGesture() }
             else if document.isOptionsVisible { document.showsOptions = false }
+            else if document.showsBackdrop { document.showsBackdrop = false }
             else if document.selectedID != nil { document.select(nil) }
             else if document.tool == .crop { document.cancelCrop() }
             else { onCommand(.close) }
@@ -559,6 +569,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         if mods.isEmpty, gesture == nil, let char = event.charactersIgnoringModifiers?.lowercased().first,
            let tool = Tool.allCases.first(where: { $0.key == char }) {
             document.tool = tool
+            return
+        }
+        if mods.isEmpty, gesture == nil, event.charactersIgnoringModifiers?.lowercased() == "f" {
+            document.toggleBackdropOptions()
             return
         }
         super.keyDown(with: event)

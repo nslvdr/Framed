@@ -34,6 +34,34 @@ struct SnapshotTests {
         return ctx.makeImage()!
     }
 
+    /// Pictures a window as the window server composites it, which gets layer shadows right; falls
+    /// back to `write` where the screen can't be recorded.
+    private func capture(_ window: NSWindow, _ name: String) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: "\(name).png")
+        let tool = Process()
+        tool.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        tool.arguments = ["-x", "-o", "-l", String(window.windowNumber), url.path]
+        try tool.run()
+        tool.waitUntilExit()
+        if !FileManager.default.fileExists(atPath: url.path) {
+            print("screencapture failed for \(name)")
+            try write(try #require(window.contentView), name)
+        }
+    }
+
+    /// Shows a SwiftUI view in a borderless window on a grey desktop and pictures that.
+    private func capture(_ view: some View, _ name: String) async throws {
+        let host = NSHostingView(rootView: view.background(Color(white: 0.55)))
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: 40, y: 40), size: host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        await settle()
+        try capture(window, name)
+        window.orderOut(nil)
+    }
+
     private func write(_ view: NSView, _ name: String) throws {
         view.layoutSubtreeIfNeeded()
         let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
@@ -54,7 +82,7 @@ struct SnapshotTests {
         window.setFrame(CGRect(origin: CGPoint(x: 40, y: 40), size: size), display: true)
         window.orderFrontRegardless()
         await settle()
-        try write(try #require(window.contentView), name)
+        try capture(window, name)
         window.orderOut(nil)
     }
 
@@ -78,9 +106,49 @@ struct SnapshotTests {
             doc.add(Annotation(kind: .text(origin: CGPoint(x: 420, y: 180), string: "Two lines\nof text"), color: .systemBlue))
             doc.showsOptions = true
         }
+        try await snapshotEditor("editor-framed", image: Self.page(width: 1600, height: 1000)) { doc in
+            doc.setBackdrop(Backdrop())
+            doc.add(Annotation(kind: .arrow(from: CGPoint(x: 420, y: 300), to: CGPoint(x: 700, y: 40)), color: .systemRed))
+            doc.showsBackdrop = true
+        }
         try await snapshotEditor("editor-small", image: Self.page(width: 280, height: 90)) { doc in
             doc.add(Annotation(kind: .arrow(from: CGPoint(x: 20, y: 38), to: CGPoint(x: 80, y: 20)), color: .systemRed))
         }
+    }
+
+    /// Exported files: every wall, hung and plain, plus a window capture with clear corners.
+    @Test func exports() throws {
+        func export(_ name: String, _ image: CGImage, _ backdrop: Backdrop) throws {
+            let doc = EditorDocument(image: image, scale: 2)
+            doc.setBackdrop(backdrop)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try #require(Exporter.pngData(try #require(doc.render()), scale: 2)).write(to: folder.appending(path: "\(name).png"))
+        }
+        let sheet = CGSize(width: 1400, height: 1560)
+        let ctx = CGContext(data: nil, width: Int(sheet.width), height: Int(sheet.height), bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        for (index, wall) in Backdrop.Wall.allCases.enumerated() {
+            let doc = EditorDocument(image: index % 2 == 0 ? Self.page(width: 900, height: 560) : Self.windowCapture(), scale: 2)
+            doc.setBackdrop(Backdrop(wall: wall, room: .medium, isHung: index % 4 < 2))
+            let image = try #require(doc.render())
+            ctx.draw(image, in: CGRect(x: CGFloat(index % 2) * 700 + 10, y: sheet.height - CGFloat(index / 2 + 1) * 390 + 5,
+                                       width: 380 * CGFloat(image.width) / CGFloat(image.height), height: 380))
+        }
+        let rep = NSBitmapImageRep(cgImage: try #require(ctx.makeImage()))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try #require(rep.representation(using: .png, properties: [:])).write(to: folder.appending(path: "export-walls.png"))
+        try export("export-wide", Self.page(width: 2000, height: 400), Backdrop(wall: .ink, room: .snug, isHung: true))
+    }
+
+    /// The page with see-through rounded corners, as a window is captured.
+    static func windowCapture() -> CGImage {
+        let page = page(width: 900, height: 560)
+        let ctx = CGContext(data: nil, width: 900, height: 560, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: 900, height: 560), cornerWidth: 32, cornerHeight: 32, transform: nil))
+        ctx.clip()
+        ctx.draw(page, in: CGRect(x: 0, y: 0, width: 900, height: 560))
+        return ctx.makeImage()!
     }
 
     /// The overlay is transparent, so it's composited over the page it would be covering.
@@ -116,21 +184,20 @@ struct SnapshotTests {
         }
     }
 
-    @Test func toast() throws {
-        let host = NSHostingView(rootView: CaptureToastView(image: Self.page(width: 1000, height: 640), url: folder).background(Color.gray))
-        host.frame.size = host.fittingSize
-        try write(host, "toast")
+    @Test func toast() async throws {
+        try await capture(CaptureToastView(image: Self.page(width: 1000, height: 640), url: folder), "toast")
     }
 
     @Test func onboarding() async throws {
-        let host = NSHostingView(rootView: OnboardingView(model: OnboardingModel()))
-        host.frame.size = host.fittingSize
-        try write(host, "onboarding")
+        try await capture(OnboardingView(model: OnboardingModel()), "onboarding")
     }
 
     @Test func menuPanel() async throws {
-        let host = NSHostingView(rootView: MenuPanelView(model: MenuModel()))
-        host.frame.size = host.fittingSize
-        try write(host, "menu")
+        let model = MenuModel()
+        model.recents = (0..<2).map { index in
+            MenuModel.Recent(url: Exporter.copiedFolder.appending(path: "\(index).png"), thumbnail: NSImage(cgImage: Self.page(width: 400, height: 260), size: .zero),
+                             date: .now.addingTimeInterval(-Double(index) * 4000), pixelSize: "400 × 260")
+        }
+        try await capture(MenuPanelView(model: model), "menu")
     }
 }

@@ -120,11 +120,15 @@ private struct EditorView: View {
                     if document.isOptionsVisible {
                         OptionsPopover(document: document)
                             .transition(.scale(scale: 0.92, anchor: .bottom).combined(with: .opacity))
+                    } else if document.showsBackdrop {
+                        BackdropPopover(document: document)
+                            .transition(.scale(scale: 0.92, anchor: .bottom).combined(with: .opacity))
                     }
                     Dock(document: document, perform: perform)
                 }
                 .padding(.bottom, 18)
                 .animation(.snappy(duration: 0.2), value: document.isOptionsVisible)
+                .animation(.snappy(duration: 0.2), value: document.showsBackdrop)
             }
             .ignoresSafeArea()
             .environment(\.colorScheme, .dark)
@@ -154,7 +158,7 @@ private struct EditorView: View {
     }
 
     private var pixelSize: String {
-        let crop = document.visibleCrop
+        let crop = document.tool == .crop ? document.visibleCrop : document.outerRect
         return "\(Int((crop.width * document.scale).rounded())) × \(Int((crop.height * document.scale).rounded()))"
     }
 }
@@ -202,6 +206,8 @@ private struct Dock: View {
             .opacity(document.hasStyleOptions ? 1 : 0.35)
             .accessibilityLabel("Color and size")
             .help("Color & size")
+
+            DockButton(symbol: "photo.artframe", isOn: document.state.backdrop != nil, help: "Frame  F") { document.toggleBackdropOptions() }
 
             DockSeparator()
 
@@ -266,7 +272,7 @@ private struct OptionsPopover: View {
                 }
             }
 
-            Rectangle().fill(Color.ink.opacity(0.14)).frame(width: 1, height: 20)
+            PopoverSeparator()
 
             HStack(spacing: 4) {
                 ForEach(StrokeSize.allCases) { size in
@@ -283,6 +289,97 @@ private struct OptionsPopover: View {
                 }
             }
         }
+    }
+}
+
+/// The wall behind the picture, the room around it, and whether it hangs in a frame.
+private struct BackdropPopover: View {
+    @Bindable var document: EditorDocument
+    private var backdrop: Backdrop { document.state.backdrop ?? .preferred }
+    private var isOn: Bool { document.state.backdrop != nil }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 7) {
+                Button { document.setBackdrop(nil) } label: {
+                    Image(systemName: "circle.slash")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color.ink.opacity(0.7))
+                        .frame(width: 18, height: 18)
+                        .padding(2.5)
+                        .overlay(Circle().strokeBorder(Color.ink.opacity(isOn ? 0 : 1), lineWidth: 1.5))
+                        .contentShape(Circle())
+                }
+                .help("No background")
+                .accessibilityLabel("No background")
+
+                ForEach(Backdrop.Wall.allCases) { wall in
+                    let isChosen = isOn && backdrop.wall == wall
+                    Button { change { $0.wall = wall } } label: {
+                        Circle()
+                            .fill(LinearGradient(colors: [Color(nsColor: wall.colors.lit), Color(nsColor: wall.colors.edge)], startPoint: .top, endPoint: .bottom))
+                            .overlay(Circle().strokeBorder(Color.ink.opacity(0.2), lineWidth: 0.5))
+                            .frame(width: 18, height: 18)
+                            .padding(2.5)
+                            .overlay(Circle().strokeBorder(Color.ink.opacity(isChosen ? 1 : 0), lineWidth: 1.5))
+                            .contentShape(Circle())
+                    }
+                    .help(wall.title)
+                    .accessibilityLabel(wall.title)
+                    .accessibilityAddTraits(isChosen ? .isSelected : [])
+                }
+            }
+
+            PopoverSeparator()
+
+            HStack(spacing: 4) {
+                ForEach(Backdrop.Room.allCases) { room in
+                    Button { change { $0.room = room } } label: {
+                        // A picture with more or less wall around it.
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(Color.ink)
+                            .frame(width: [14, 11, 7][room.rawValue], height: [9, 7, 4][room.rawValue])
+                            .frame(width: 19, height: 14)
+                            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.ink.opacity(0.55), lineWidth: 1))
+                            .frame(width: 30, height: 26)
+                            .background { if isOn, backdrop.room == room { ChoiceTile() } }
+                            .contentShape(Rectangle())
+                    }
+                    .help("\(room.title) margin")
+                    .accessibilityLabel("\(room.title) margin")
+                }
+            }
+
+            PopoverSeparator()
+
+            Button { change { $0.isHung.toggle() } } label: {
+                Image(systemName: "photo.artframe")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Color.ink)
+                    .frame(width: 32, height: 26)
+                    .background { if isOn, backdrop.isHung { ChoiceTile() } }
+                    .contentShape(Rectangle())
+            }
+            .help("Picture frame")
+            .accessibilityLabel("Picture frame")
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .framedPanel(cornerRadius: 12)
+        .focusable(false)
+    }
+
+    private func change(_ edit: (inout Backdrop) -> Void) {
+        var changed = backdrop
+        edit(&changed)
+        document.setBackdrop(changed)
+    }
+}
+
+private struct PopoverSeparator: View {
+    var body: some View {
+        Rectangle().fill(Color.ink.opacity(0.14)).frame(width: 1, height: 20)
     }
 }
 

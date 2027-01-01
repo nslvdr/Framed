@@ -10,6 +10,8 @@ final class EditorDocument {
     struct State {
         var annotations: [Annotation] = []
         var crop: CGRect
+        /// The wall the picture is shown on, if any.
+        var backdrop: Backdrop?
     }
 
     static let palette: [NSColor] = [.systemRed, Theme.terracotta, .systemYellow, .systemGreen, .systemBlue, .systemPurple, .white, .black]
@@ -17,6 +19,8 @@ final class EditorDocument {
     let image: CGImage
     let scale: CGFloat
     let imageBounds: CGRect
+    /// Window captures come with see-through rounded corners.
+    @ObservationIgnored let hasClearCorners: Bool
     /// Made on first use: on a large display it would noticeably delay the editor opening.
     @ObservationIgnored private(set) lazy var pixelated = Self.makePixelated(image, blockSize: 12 * scale)
 
@@ -30,6 +34,7 @@ final class EditorDocument {
             selectedID = nil
             if (tool == .highlighter) != (oldValue == .highlighter) { swap(&color, &otherColor) }
             showsOptions = false
+            showsBackdrop = false
             if tool == .crop { toolBeforeCrop = oldValue }
             if oldValue == .crop, let pending = pendingCrop { // leaving crop applies its adjustments
                 pendingCrop = nil
@@ -45,7 +50,9 @@ final class EditorDocument {
     private(set) var hideStyle: HideStyle = .pixelate
     private(set) var selectedID: UUID?
     /// Whether the color/size popover above the dock is open.
-    var showsOptions = false
+    var showsOptions = false { didSet { if showsOptions { showsBackdrop = false } } }
+    /// Whether the backdrop popover is open instead.
+    var showsBackdrop = false { didSet { if showsBackdrop { showsOptions = false } } }
 
     /// Edge adjustments made in the current crop session; applied when leaving crop mode,
     /// dropped by `cancelCrop`.
@@ -57,6 +64,7 @@ final class EditorDocument {
         self.scale = scale
         imageBounds = CGRect(x: 0, y: 0, width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         state = State(crop: imageBounds)
+        hasClearCorners = Self.isClear(image, at: .zero)
     }
 
     var selected: Annotation? { state.annotations.first { $0.id == selectedID } }
@@ -71,6 +79,27 @@ final class EditorDocument {
 
     /// The crop as currently shown, including pending crop-mode adjustments.
     var visibleCrop: CGRect { pendingCrop ?? state.crop }
+
+    /// What ends up in the exported file, in image points: the crop plus the backdrop around it.
+    var outerRect: CGRect { state.backdrop?.outerRect(around: state.crop, scale: scale) ?? state.crop }
+
+    /// Puts the picture on a backdrop (or takes it off), and remembers the look for the next capture.
+    func setBackdrop(_ backdrop: Backdrop?) {
+        guard backdrop != state.backdrop else { return }
+        apply { $0.backdrop = backdrop }
+        if let backdrop { Backdrop.preferred = backdrop }
+    }
+
+    /// The Frame button: the first click frames the picture as last time and offers the options.
+    func toggleBackdropOptions() {
+        if showsBackdrop {
+            showsBackdrop = false
+        } else {
+            finishCrop()
+            if state.backdrop == nil { setBackdrop(.preferred) }
+            showsBackdrop = true
+        }
+    }
 
     /// Applies pending crop adjustments and returns to the previous tool.
     func finishCrop() {
@@ -242,19 +271,27 @@ final class EditorDocument {
 
     // MARK: Rendering
 
-    /// Draws the image and markup (plus an optional in-progress annotation, minus one being
-    /// re-edited) in image-point space. Expects a flipped context with a flipped current NSGraphicsContext.
-    func drawContent(in ctx: CGContext, draft: Annotation? = nil, hiding hiddenID: UUID? = nil) {
+    /// Draws the picture as it will be exported, backdrop included (plus an optional in-progress
+    /// annotation, minus one being re-edited), in image-point space. Expects a flipped context with
+    /// a flipped current NSGraphicsContext; `shadowScale` is the size of an image point in it.
+    func drawFramed(in ctx: CGContext, shadowScale: CGFloat, draft: Annotation? = nil, hiding hiddenID: UUID? = nil) {
+        let content = { self.drawContent(in: ctx, shadowScale: shadowScale, draft: draft, hiding: hiddenID) }
+        guard let backdrop = state.backdrop else { return content() }
+        backdrop.draw(around: state.crop, scale: scale, shadowScale: shadowScale, hasClearCorners: hasClearCorners, in: ctx, content: content)
+    }
+
+    /// The image and markup alone.
+    func drawContent(in ctx: CGContext, shadowScale: CGFloat, draft: Annotation? = nil, hiding hiddenID: UUID? = nil) {
         AnnotationRenderer.drawImage(image, in: imageBounds, ctx: ctx)
         for annotation in state.annotations + [draft].compactMap({ $0 }) where annotation.id != hiddenID {
-            AnnotationRenderer.draw(annotation, in: ctx, pixelated: pixelated, imageBounds: imageBounds)
+            AnnotationRenderer.draw(annotation, in: ctx, pixelated: pixelated, imageBounds: imageBounds, shadowScale: shadowScale)
         }
     }
 
-    /// Renders the cropped, annotated result at full pixel resolution.
+    /// Renders the cropped, annotated and framed result at full pixel resolution.
     func render() -> CGImage? {
-        let crop = state.crop
-        let width = Int((crop.width * scale).rounded()), height = Int((crop.height * scale).rounded())
+        let outer = outerRect
+        let width = Int((outer.width * scale).rounded()), height = Int((outer.height * scale).rounded())
         let space = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
         guard width > 0, height > 0,
               let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -263,13 +300,26 @@ final class EditorDocument {
 
         ctx.translateBy(x: 0, y: CGFloat(height))
         ctx.scaleBy(x: scale, y: -scale)
-        ctx.translateBy(x: -crop.minX, y: -crop.minY)
+        ctx.translateBy(x: -outer.minX, y: -outer.minY)
 
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
-        drawContent(in: ctx)
+        drawFramed(in: ctx, shadowScale: scale)
         NSGraphicsContext.restoreGraphicsState()
         return ctx.makeImage()
+    }
+
+    /// Whether the pixel at `p` is see-through.
+    private static func isClear(_ image: CGImage, at p: CGPoint) -> Bool {
+        var pixel: [UInt8] = [0, 0, 0, 255]
+        guard let corner = image.cropping(to: CGRect(origin: p, size: CGSize(width: 1, height: 1))) else { return false }
+        pixel.withUnsafeMutableBytes { bytes in
+            let ctx = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            ctx?.clear(CGRect(x: 0, y: 0, width: 1, height: 1))
+            ctx?.draw(corner, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return pixel[3] < 128
     }
 
     private static func makePixelated(_ image: CGImage, blockSize: CGFloat) -> CGImage? {
