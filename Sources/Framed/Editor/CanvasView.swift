@@ -250,12 +250,21 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         ctx.addPath(dim)
         ctx.setFillColor(NSColor.black.withAlphaComponent(0.5).cgColor)
         ctx.fillPath(using: .evenOdd)
-        ctx.saveGState()
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.8).cgColor)
         ctx.setLineWidth(1)
-        ctx.setLineDash(phase: 0, lengths: [5, 4])
-        ctx.stroke(crop.insetBy(dx: 0.5, dy: 0.5))
-        ctx.restoreGState()
+        if cropDraft != nil { // thirds, to compose by while dragging
+            for third in [CGFloat(1) / 3, 2 / 3] {
+                let x = (crop.minX + crop.width * third).rounded() + 0.5, y = (crop.minY + crop.height * third).rounded() + 0.5
+                for (offset, color) in [(CGFloat(1), NSColor.black.withAlphaComponent(0.2)), (0, NSColor.white.withAlphaComponent(0.55))] {
+                    ctx.setStrokeColor(color.cgColor)
+                    ctx.strokeLineSegments(between: [CGPoint(x: x + offset, y: crop.minY), CGPoint(x: x + offset, y: crop.maxY),
+                                                     CGPoint(x: crop.minX, y: y + offset), CGPoint(x: crop.maxX, y: y + offset)])
+                }
+            }
+        }
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.45).cgColor)
+        ctx.stroke(crop.insetBy(dx: -1.5, dy: -1.5))
+        ctx.setStrokeColor(.white)
+        ctx.stroke(crop.insetBy(dx: -0.5, dy: -0.5))
 
         // Grab handles: L-shaped corners and short bars at the middle of each side.
         let arm = min(18, crop.width / 3, crop.height / 3)

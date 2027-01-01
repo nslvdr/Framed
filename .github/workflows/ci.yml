@@ -28,9 +28,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - run: scripts/test.sh --filter SnapshotTests
+      # Together with a run through the real capture flow (see CaptureFlowTests).
+      - run: scripts/test.sh --no-parallel --filter "SnapshotTests|CaptureFlowTests"
         env:
           FRAMED_SNAPSHOTS: ${{ github.workspace }}/build/snapshots
+          FRAMED_CAPTURE_FLOW: 1
       - name: Print previews
         if: always()
         run: |

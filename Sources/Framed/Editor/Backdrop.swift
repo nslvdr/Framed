@@ -77,6 +77,10 @@ struct Backdrop: Equatable, Codable {
             fill(edge, radius: frame * 0.5, Theme.terracotta)
             fill(board.insetBy(dx: -frame * 0.12, dy: -frame * 0.12), radius: 0, Theme.terracottaDeep) // inner bevel
             fill(board, radius: 0, Theme.cream)
+            // The mat's cut edge: a hairline that keeps light pictures from melting into it.
+            ctx.setStrokeColor(Theme.ink.withAlphaComponent(0.16).cgColor)
+            ctx.setLineWidth(1)
+            ctx.stroke(picture.insetBy(dx: -0.5, dy: -0.5))
             ctx.clip(to: picture)
             content()
         } else if hasClearCorners {

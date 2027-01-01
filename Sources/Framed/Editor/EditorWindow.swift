@@ -153,16 +153,19 @@ private struct EditorView: View {
     }
 
     private var titleBar: some View {
-        ZStack {
+        HStack(spacing: 12) {
             HStack(spacing: 6) {
                 Text("Screenshot").foregroundStyle(.secondary)
                 Text(pixelSize).foregroundStyle(.tertiary).monospacedDigit()
                 if let zoom = document.zoomPercent { Text("\(zoom)%").foregroundStyle(.tertiary).monospacedDigit() }
             }
             .font(.system(size: 12.5, weight: .medium))
+            .lineLimit(1)
+            .padding(.leading, 90) // clear of the window buttons
+
+            Spacer(minLength: 0)
 
             HStack(spacing: 8) {
-                Spacer()
                 TitleBarButton(symbol: "text.viewfinder", help: "Copy Text  ⇧⌘C") { perform(.copyText) }
                 TitleBarButton(symbol: "pin", help: "Pin to Screen  ⌘P") { perform(.pin) }
                 Button { perform(.copy) } label: { Label("Copy", systemImage: "doc.on.doc").shortcutHint("⌘C") }
@@ -172,6 +175,7 @@ private struct EditorView: View {
                     .buttonStyle(PillButtonStyle(prominent: true))
                     .help("Save to Pictures/Framed and close (⌘S)")
             }
+            .fixedSize()
             .padding(.trailing, 14)
             .focusable(false)
         }

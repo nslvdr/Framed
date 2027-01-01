@@ -97,6 +97,7 @@ struct CaptureToastView: View {
             VStack(spacing: 7) {
                 Image(decorative: image, scale: 1)
                     .resizable()
+                    .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
                     .frame(width: size.width, height: size.height)
                     .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.12)))
