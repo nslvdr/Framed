@@ -44,6 +44,8 @@ final class CaptureCoordinator {
     /// hotkey press during the async freeze can't start a parallel capture.
     private var isCapturing = false
     private var destination = CaptureDestination.editor
+    /// The area last selected on each display, for Return to repeat.
+    private var lastSelections: [CGDirectDisplayID: CGRect] = [:]
 
     /// Delay for captures started from the menu bar menu, so its fade-out isn't captured.
     static let menuDismissDelay: Duration = .milliseconds(250)
@@ -131,6 +133,7 @@ final class CaptureCoordinator {
             view.onFinish = { [weak self] outcome in self?.finish(outcome, display: display) }
             view.onToggleMode = { [weak self] in self?.toggleMode($0) }
             view.mode = mode
+            view.lastSelection = display.screen.displayID.flatMap { lastSelections[$0] }
             overlays.append(OverlayWindow(screen: display.screen, content: view))
         }
 
@@ -141,7 +144,6 @@ final class CaptureCoordinator {
             (overlay.contentView as? OverlayView)?.syncMouse()
         }
         (overlays.first { $0.frame.contains(mouse) } ?? overlays.first)?.makeKey()
-        NSCursor.crosshair.set() // show the selection cursor right away, before the mouse moves
     }
 
     /// Space and T switch every display's overlay together, so the mode doesn't depend on the screen.
@@ -154,20 +156,26 @@ final class CaptureCoordinator {
     /// Gives up on a selection when displays are connected, removed or rearranged under the overlay.
     func cancelSelection() {
         guard !overlays.isEmpty else { return }
-        overlays.forEach { $0.orderOut(nil) }
-        overlays.removeAll()
+        closeOverlays()
         isCapturing = false
     }
 
-    private func finish(_ outcome: OverlayView.Outcome?, display: FrozenDisplay) {
+    private func closeOverlays() {
         overlays.forEach { $0.orderOut(nil) }
         overlays.removeAll()
+        NSCursor.arrow.set() // the app underneath only sets its own once the mouse moves
+    }
+
+    private func finish(_ outcome: OverlayView.Outcome?, display: FrozenDisplay) {
+        closeOverlays()
         guard let outcome else {
             isCapturing = false
             return
         }
         // ⌃ held while finishing the selection also copies, like the system tool.
         if NSEvent.modifierFlags.contains(.control) { destination = .clipboard }
+
+        if case .area(let rect) = outcome, let id = display.screen.displayID { lastSelections[id] = rect }
 
         switch outcome {
         case .area(let rect):

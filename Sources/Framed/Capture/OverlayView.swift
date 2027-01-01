@@ -44,6 +44,9 @@ final class OverlayView: NSView {
     /// Space (window) or T (text) was pressed; the coordinator switches every display's overlay.
     var onToggleMode: (CaptureMode) -> Void = { _ in }
 
+    /// The area captured last time on this display: Return captures it again.
+    var lastSelection: CGRect?
+
     private var dragStart: CGPoint?
     /// Space is held during a drag: the whole selection follows the mouse instead of resizing.
     private var isMovingSelection = false
@@ -56,7 +59,6 @@ final class OverlayView: NSView {
     var mode = CaptureMode.area {
         didSet {
             selection = nil
-            if window?.isKeyWindow == true || mouse != nil { currentCursor.set() }
             syncMouse()
         }
     }
@@ -73,6 +75,7 @@ final class OverlayView: NSView {
         guard let window else { return }
         let p = convert(window.mouseLocationOutsideOfEventStream, from: nil)
         mouse = bounds.contains(p) ? p : nil
+        if mouse != nil { currentCursor.set() } // right away, before the mouse moves
         hovered = windowMode ? mouse.flatMap { m in windows.first { $0.frame.contains(m) } } : nil
         needsDisplay = true
     }
@@ -170,6 +173,9 @@ final class OverlayView: NSView {
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
         case 53: onFinish(nil) // Esc
+        case 36, 76: // Return: the same area as last time
+            guard dragStart == nil, mode != .window, let lastSelection, bounds.contains(lastSelection) else { return }
+            onFinish(mode == .text ? .text(lastSelection) : .area(lastSelection))
         case 49 where dragStart != nil: isMovingSelection = selection != nil // Space, held during a drag
         case 49 where !event.isARepeat: onToggleMode(.window) // Space toggles window mode, like the system tool
         case _ where event.charactersIgnoringModifiers?.lowercased() == "t" && dragStart == nil && !event.isARepeat: onToggleMode(.text)

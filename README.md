@@ -42,6 +42,7 @@ On first capture, grant **Screen & System Audio Recording** permission in System
 | Space | Before dragging: pick a whole window. While dragging: move the selection |
 | ⇧ / ⌥ | Square / grow from the center |
 | T | Copy the text in the area instead of its picture (recognized on your Mac) |
+| Return | Capture the same area as last time |
 | ⌃ | Hold while releasing to copy instead of opening the editor |
 | Esc / right-click | Cancel |
 

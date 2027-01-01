@@ -10,6 +10,8 @@ import Testing
 struct CaptureFlowTests {
     private let coordinator = CaptureCoordinator.shared
 
+    init() { _ = NSApplication.shared } // the app under test expects `NSApp`
+
     /// Waits up to 5 seconds for `value` to exist.
     private func wait<T>(_ value: () -> T?) async -> T? {
         for _ in 0..<50 {
@@ -52,6 +54,14 @@ struct CaptureFlowTests {
         #expect(self.editor == nil)
         let png = try #require(NSPasteboard.general.data(forType: .png)), rep = try #require(NSBitmapImageRep(data: png))
         #expect(rep.size.width > 300)
+
+        // Return takes the same area again.
+        coordinator.captureInteractive()
+        let second = try #require(await wait { window(OverlayWindow.self) })
+        press("\r", code: 36, in: second)
+        let repeated = try #require(await wait { self.editor })
+        #expect(repeated.editorDocument.imageBounds.size == CGSize(width: 300, height: 200))
+        repeated.close()
 
         // And it reopens from Recent with the backdrop still removable.
         let recent = try #require(Exporter.recentCaptures(in: [Exporter.copiedFolder], limit: 1).first)

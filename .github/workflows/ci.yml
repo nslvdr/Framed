@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       # Together with a run through the real capture flow (see CaptureFlowTests).
-      - run: scripts/test.sh --no-parallel --filter "SnapshotTests|CaptureFlowTests"
+      - run: scripts/test.sh --no-parallel --filter "SnapshotTests|SpeedTests|CaptureFlowTests"
         env:
           FRAMED_SNAPSHOTS: ${{ github.workspace }}/build/snapshots
           FRAMED_CAPTURE_FLOW: 1
