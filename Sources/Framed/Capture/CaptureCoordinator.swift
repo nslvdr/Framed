@@ -227,11 +227,13 @@ final class CaptureCoordinator {
 
     // MARK: Editor
 
-    func openEditor(image: CGImage, scale: CGFloat) {
+    func openEditor(image: CGImage, scale: CGFloat) { openEditor(EditorDocument(image: image, scale: scale)) }
+
+    private func openEditor(_ document: EditorDocument) {
         // While editors are open Framed shows in the Dock and ⌘Tab, so a window that slips
         // behind another app can always be brought back.
         NSApp.setActivationPolicy(.regular)
-        let controller = EditorWindowController(document: EditorDocument(image: image, scale: scale), cascadeIndex: editors.count)
+        let controller = EditorWindowController(document: document, cascadeIndex: editors.count)
         controller.onClose = { [weak self, weak controller] in
             guard let self else { return }
             editors.removeAll { $0 === controller }
@@ -244,8 +246,9 @@ final class CaptureCoordinator {
         controller.present()
     }
 
-    /// Reopens a saved capture (menu bar "Recent") in a new editor.
+    /// Reopens a saved capture (menu bar "Recent") in a new editor, with its annotations if remembered.
     func openFile(_ url: URL) {
+        if let document = EditableCopy.restore(url) { return openEditor(document) }
         withFile(url) { openEditor(image: $0, scale: $1) }
     }
 

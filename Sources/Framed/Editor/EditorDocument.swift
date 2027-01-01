@@ -7,14 +7,12 @@ import Observation
 @MainActor
 @Observable
 final class EditorDocument {
-    struct State {
+    struct State: Codable {
         var annotations: [Annotation] = []
         var crop: CGRect
         /// The wall the picture is shown on, if any.
         var backdrop: Backdrop?
     }
-
-    static let palette: [NSColor] = [.systemRed, Theme.terracotta, .systemYellow, .systemGreen, .systemBlue, .systemPurple, .white, .black]
 
     let image: CGImage
     let scale: CGFloat
@@ -61,11 +59,12 @@ final class EditorDocument {
     var pendingCrop: CGRect?
     private(set) var toolBeforeCrop: Tool = .arrow
 
-    init(image: CGImage, scale: CGFloat) {
+    /// `state` restores an earlier edit of the same image.
+    init(image: CGImage, scale: CGFloat, state: State? = nil) {
         self.image = image
         self.scale = scale
         imageBounds = CGRect(x: 0, y: 0, width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
-        state = State(crop: imageBounds)
+        self.state = state ?? State(crop: imageBounds)
         hasClearCorners = Self.isClear(image, at: .zero)
     }
 
@@ -113,6 +112,9 @@ final class EditorDocument {
         pendingCrop = nil
         finishCrop()
     }
+
+    /// Whether anything sets the result apart from the plain image.
+    var isEdited: Bool { !state.annotations.isEmpty || state.crop != imageBounds || state.backdrop != nil }
 
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }

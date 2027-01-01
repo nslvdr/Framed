@@ -53,18 +53,19 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         switch command {
         case .copy:
             // Never close on a failed copy: the annotations would be gone with nothing on the clipboard.
-            guard let image = editorDocument.render(), Exporter.copy(image, scale: editorDocument.scale) != nil else {
-                NSAlert(error: CocoaError(.fileWriteUnknown)).beginSheetModal(for: window!)
+            guard let image = editorDocument.render(), let url = Exporter.copy(image, scale: editorDocument.scale) else {
+                report(CocoaError(.fileWriteUnknown))
                 return
             }
+            EditableCopy.keep(editorDocument, for: url)
             MenuBarController.shared.flashConfirmation()
         case .save:
             guard let image = editorDocument.render() else { return }
             do {
-                try Exporter.save(image, scale: editorDocument.scale)
+                EditableCopy.keep(editorDocument, for: try Exporter.save(image, scale: editorDocument.scale))
                 MenuBarController.shared.flashConfirmation()
             } catch {
-                NSAlert(error: error).beginSheetModal(for: window!)
+                report(error)
                 return
             }
         case .pin:
@@ -76,7 +77,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 do {
                     CaptureToast.shared.show(text: try await CaptureCoordinator.copyText(in: image), on: screen)
                 } catch {
-                    if let window { NSAlert(error: error).beginSheetModal(for: window) }
+                    report(error)
                 }
             }
             return
@@ -87,6 +88,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         close()
+    }
+
+    private func report(_ error: Error) {
+        if let window { NSAlert(error: error).beginSheetModal(for: window) }
     }
 
     /// Asks before throwing away annotations (Esc, ⌘W or the close button).
@@ -273,7 +278,7 @@ private struct OptionsPopover: View {
     private var styleOptions: some View {
         HStack(spacing: 14) {
             HStack(spacing: 7) {
-                ForEach(EditorDocument.palette, id: \.self) { color in
+                ForEach(Annotation.palette, id: \.self) { color in
                     let isOn = document.color == color
                     Button { document.setColor(color) } label: {
                         Circle()

@@ -65,7 +65,7 @@ enum HideStyle: CaseIterable, Identifiable {
 }
 
 /// Thin / medium / bold. Scales stroke width, text size and step badge size.
-enum StrokeSize: Int, CaseIterable, Identifiable {
+enum StrokeSize: Int, CaseIterable, Identifiable, Codable {
     case thin, medium, bold
     var id: Self { self }
     var factor: CGFloat { [0.6, 1, 1.6][rawValue] }
@@ -74,7 +74,7 @@ enum StrokeSize: Int, CaseIterable, Identifiable {
 
 /// A markup element. All geometry is in image points with a top-left origin.
 struct Annotation: Identifiable {
-    enum Kind {
+    enum Kind: Codable {
         case arrow(from: CGPoint, to: CGPoint)
         case rect(CGRect)
         case pen([CGPoint])
@@ -93,6 +93,8 @@ struct Annotation: Identifiable {
             }
         }
     }
+
+    static let palette: [NSColor] = [.systemRed, Theme.terracotta, .systemYellow, .systemGreen, .systemBlue, .systemPurple, .white, .black]
 
     let id = UUID()
     var kind: Kind
@@ -240,6 +242,26 @@ struct Annotation: Identifiable {
         guard lengthSquared > 0 else { return hypot(p.x - a.x, p.y - a.y) }
         let t = max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared))
         return hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
+    }
+}
+
+/// Colors are stored by their place in the palette, which every annotation color comes from.
+extension Annotation: Codable {
+    private enum CodingKeys: CodingKey { case kind, color, size }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let index = try values.decode(Int.self, forKey: .color)
+        self.init(kind: try values.decode(Kind.self, forKey: .kind),
+                  color: Self.palette.indices.contains(index) ? Self.palette[index] : Self.palette[0],
+                  size: try values.decode(StrokeSize.self, forKey: .size))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(kind, forKey: .kind)
+        try values.encode(Self.palette.firstIndex(of: color) ?? 0, forKey: .color)
+        try values.encode(size, forKey: .size)
     }
 }
 
