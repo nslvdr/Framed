@@ -3,7 +3,7 @@ import Testing
 @testable import Framed
 
 /// Runs real captures of the real screen: hotkey action → overlay → editor or clipboard. Takes over
-/// the screen and the clipboard, and needs Screen Recording access, so it only runs (on CI) when
+/// the screen and the clipboard, and needs Screen Recording access, so it only runs when
 /// `FRAMED_CAPTURE_FLOW` is set.
 @MainActor
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["FRAMED_CAPTURE_FLOW"] != nil))
