@@ -219,5 +219,11 @@ struct SnapshotTests {
                              date: .now.addingTimeInterval(-Double(index) * 4000), pixelSize: "400 × 260")
         }
         try await capture(MenuPanelView(model: model), "menu")
+        let empty = MenuModel()
+        empty.showsCaptureMenu = true
+        try await capture(HStack(spacing: 20) {
+            MenuPanelView(model: MenuModel())
+            MenuPanelView(model: empty)
+        }, "menu-empty")
     }
 }

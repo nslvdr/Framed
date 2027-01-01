@@ -253,14 +253,27 @@ struct MenuPanelView: View {
             }
 
             // Missing recents show as empty frames, so the list keeps its shape from the first capture.
-            ForEach(model.recents) { RecentRow(recent: $0, model: model) }
-            ForEach(model.recents.count..<max(Self.recentSlots, model.recents.count), id: \.self) { _ in PlaceholderRow() }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(model.recents) { RecentRow(recent: $0, model: model) }
+                ForEach(model.recents.count..<max(Self.recentSlots, model.recents.count), id: \.self) { _ in
+                    PlaceholderRow().opacity(model.recents.isEmpty ? 0.5 : 1)
+                }
+            }
+            .overlay {
+                if model.recents.isEmpty {
+                    VStack(spacing: 3) {
+                        Text("Nothing on the wall yet").font(.system(size: 13, weight: .semibold, design: .serif)).foregroundStyle(Color.cream)
+                        Text("Press ⇧⌘4 to hang your first capture.").font(.system(size: 11)).foregroundStyle(Color.cream.opacity(0.6))
+                    }
+                }
+            }
 
             PanelDivider().padding(.top, 10).padding(.bottom, 5)
 
             MenuRow(symbol: "power", title: "Launch at Login", action: { model.setLaunchesAtLogin(!model.launchesAtLogin) }) {
                 PanelSwitch(isOn: model.launchesAtLogin)
             }
+            .accessibilityValue(model.launchesAtLogin ? "On" : "Off")
             MenuRow(symbol: "rectangle.portrait.and.arrow.right", title: "Quit Framed", action: model.quit) {
                 Text("⌘Q").foregroundStyle(Color.cream.opacity(0.45))
             }
@@ -340,6 +353,7 @@ private struct CaptureSplitButton: View {
             }
             .onHover { chevronHover.isHovering = $0 }
             .help("All capture modes")
+            .accessibilityLabel("All capture modes")
         }
         .buttonStyle(.plain)
         .foregroundStyle(Color.cream)
@@ -440,6 +454,15 @@ private struct RecentRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .trailing) {
+            if hover.isHovering {
+                HStack(spacing: 2) {
+                    RowAction(symbol: "doc.on.doc", title: "Copy") { model.copy(recent) }
+                    RowAction(symbol: "pin", title: "Pin to Screen") { model.pin(recent) }
+                }
+                .padding(.trailing, 6)
+            }
+        }
         .onHover { hover.isHovering = $0 }
         .onDrag { NSItemProvider(contentsOf: recent.url) ?? NSItemProvider() }
         .contextMenu {
@@ -458,6 +481,29 @@ private struct RecentRow: View {
         guard let date else { return "" }
         if Date.now.timeIntervalSince(date) < 60 { return "Just now" }
         return date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)).capitalizedFirstLetter
+    }
+}
+
+/// A small icon button that shows on a hovered row.
+private struct RowAction: View {
+    let symbol: String
+    let title: String
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Color.cream.opacity(hover.isHovering ? 1 : 0.65))
+                .frame(width: 26, height: 26)
+                .background(hover.isHovering ? Color.terracotta : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.isHovering = $0 }
+        .help(title)
+        .accessibilityLabel(title)
     }
 }
 

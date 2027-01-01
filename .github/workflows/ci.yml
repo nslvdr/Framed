@@ -11,25 +11,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Everything, including real captures (CaptureFlowTests) and the UI rendered to PNGs
+  # (SnapshotTests), so a change can be looked at without building it.
   test:
+    if: github.event_name != 'pull_request'
     runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - run: scripts/test.sh
-
-  # Renders the UI to PNGs (see SnapshotTests), so a change can be looked at without building it.
-  snapshots:
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      # Together with a run through the real capture flow (see CaptureFlowTests).
-      - run: scripts/test.sh --no-parallel --filter "SnapshotTests|SpeedTests|CaptureFlowTests"
+      - run: scripts/test.sh --no-parallel
         env:
           FRAMED_SNAPSHOTS: ${{ github.workspace }}/build/snapshots
           FRAMED_CAPTURE_FLOW: 1
@@ -50,6 +44,7 @@ jobs:
           retention-days: 7
 
   bundle:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: macos-26
     timeout-minutes: 15
     steps:
