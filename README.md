@@ -67,7 +67,10 @@ The menu bar panel has a Capture button (click or Return to repeat your last met
 | ⌘D / Delete | Duplicate / remove the selection |
 | ⌘+ ⌘− ⌘0, pinch, ⌘scroll | Zoom; scroll to move around |
 | ⌘Z / ⇧⌘Z | Undo / redo |
+| ? | Show all of these in the editor |
 | Esc | Step back: cancel drag → close popover → deselect → leave crop → close (asks first if you annotated) |
+
+Drag the title ("Screenshot 1600 × 1000") to drop the finished picture into another app. Framed also opens existing images: use Open With in the Finder.
 
 What you just drew stays selected, so you can adjust it without switching tools.
 

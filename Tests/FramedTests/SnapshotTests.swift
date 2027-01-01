@@ -124,6 +124,9 @@ struct SnapshotTests {
             doc.tool = .crop
             doc.pendingCrop = CGRect(x: 100, y: 60, width: 400, height: 300)
         }
+        try await snapshotEditor("editor-shortcuts", image: Self.page(width: 1600, height: 1000), size: CGSize(width: 720, height: 460)) { doc in
+            doc.showsShortcuts = true
+        }
         try await snapshotEditor("editor-small", image: Self.page(width: 280, height: 90)) { doc in
             doc.add(Annotation(kind: .arrow(from: CGPoint(x: 20, y: 38), to: CGPoint(x: 80, y: 20)), color: .systemRed))
         }

@@ -47,6 +47,8 @@ final class EditorDocument {
     private(set) var size: StrokeSize = .medium
     private var variants: [Tool: Variant] = [.arrow: .arrow, .rect: .rectangle, .pixelate: .pixelate]
     private(set) var selectedID: UUID?
+    /// Whether the card with all shortcuts is up.
+    var showsShortcuts = false
     /// The canvas's zoom, shown in the title bar while zoomed in.
     var zoomPercent: Int?
     /// Whether the color/size popover above the dock is open.

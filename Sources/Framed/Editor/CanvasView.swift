@@ -17,6 +17,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private enum Gesture {
         case draw(origin: CGPoint)
         case crop(origin: CGPoint)
+        case cropMove(original: CGRect, start: CGPoint)
         case cropResize(original: CGRect, edges: CropEdges, start: CGPoint)
         case move(original: Annotation, start: CGPoint)
         case handle(original: Annotation, index: Int)
@@ -347,7 +348,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             (overImage ? (overText ? NSCursor.pointingHand : .iBeam) : .arrow).set()
         case .crop:
             let edges = cropEdges(at: p)
-            (edges.isEmpty ? (overImage ? NSCursor.crosshair : .arrow) : edges.cursor).set()
+            (!edges.isEmpty ? edges.cursor : isOverMovableCrop(p) ? .openHand : overImage ? .crosshair : .arrow).set()
         default:
             (overImage ? NSCursor.crosshair : .arrow).set()
         }
@@ -408,7 +409,14 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             liveEditStarted = true // part of the same undo step as placing it
         case .crop:
             let edges = cropEdges(at: raw)
-            gesture = edges.isEmpty ? .crop(origin: p) : .cropResize(original: document.visibleCrop, edges: edges, start: raw)
+            if !edges.isEmpty {
+                gesture = .cropResize(original: document.visibleCrop, edges: edges, start: raw)
+            } else if isOverMovableCrop(raw) {
+                gesture = .cropMove(original: document.visibleCrop, start: raw)
+                NSCursor.closedHand.set()
+            } else {
+                gesture = .crop(origin: p)
+            }
         default:
             gesture = .draw(origin: p)
             draft = makeDraft(from: p, to: p, constrained: false)
@@ -424,6 +432,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             needsDisplay = true
         case .crop(let origin):
             cropDraft = CGRect(corners: origin, p)
+            needsDisplay = true
+        case .cropMove(let original, let start):
+            let raw = imagePoint(event, clamped: false), all = document.imageBounds
+            cropDraft = original.offsetBy(dx: min(max(raw.x - start.x, all.minX - original.minX), all.maxX - original.maxX),
+                                          dy: min(max(raw.y - start.y, all.minY - original.minY), all.maxY - original.maxY))
             needsDisplay = true
         case .cropResize(let original, let edges, let start):
             let raw = imagePoint(event, clamped: false)
@@ -455,8 +468,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                 document.pendingCrop = cropDraft
                 document.finishCrop()
             }
-        case .cropResize:
-            // Edge drags stay pending in crop mode so several sides can be adjusted, then applied together.
+        case .cropResize, .cropMove:
+            // Adjustments stay pending in crop mode so several sides can be adjusted, then applied together.
             if let cropDraft, cropDraft.width >= 4, cropDraft.height >= 4 {
                 document.pendingCrop = cropDraft
             }
@@ -482,6 +495,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     /// Crop edges under `p` (image points); 6pt grab distance on screen.
     private func cropEdges(at p: CGPoint) -> CropEdges {
         CropEdges.hit(p, rect: document.visibleCrop, tolerance: 6 / zoom)
+    }
+
+    /// Whether `p` is inside a crop smaller than the image, which can be dragged around.
+    private func isOverMovableCrop(_ p: CGPoint) -> Bool {
+        document.visibleCrop != document.imageBounds && document.visibleCrop.contains(p)
     }
 
     /// Whether `p` grabs the annotation that is already selected.
@@ -664,6 +682,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     }
 
     override func keyDown(with event: NSEvent) {
+        if document.showsShortcuts { // any key puts the card away; Esc and ? do nothing else
+            document.showsShortcuts = false
+            if event.keyCode == 53 || event.characters == "?" { return }
+        } else if event.characters == "?" {
+            document.showsShortcuts = true
+            return
+        }
         switch event.keyCode {
         case 53: // Esc: abort a drag, close the popover, deselect, leave crop mode, then close the editor
             if gesture != nil { abortGesture() }

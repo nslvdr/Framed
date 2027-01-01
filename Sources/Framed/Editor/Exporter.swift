@@ -34,6 +34,27 @@ enum Exporter {
         return url
     }
 
+    /// An image file's picture, turned upright, and its scale (2 for Retina captures).
+    static func read(_ url: URL) -> (image: CGImage, scale: CGFloat)? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+        let isTurned = (properties[kCGImagePropertyOrientation] as? Int ?? 1) != 1 // photos, not captures
+        let fullSize = max(properties[kCGImagePropertyPixelWidth] as? Int ?? 0, properties[kCGImagePropertyPixelHeight] as? Int ?? 0)
+        let upright = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                       kCGImageSourceThumbnailMaxPixelSize: fullSize] as CFDictionary
+        guard let image = isTurned ? CGImageSourceCreateThumbnailAtIndex(source, 0, upright) : CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        // `pngData` tags files with their DPI (144 for Retina). Photos use the tag for print sizes instead, so only whole scales count.
+        let dpi = properties[kCGImagePropertyDPIWidth] as? CGFloat ?? 72
+        return (image, [2, 3].first { abs(dpi - $0 * 72) < 1 } ?? 1)
+    }
+
+    /// A file holding `image`, for dragging it into another app.
+    static func temporaryFile(_ image: CGImage, scale: CGFloat) -> URL? {
+        let url = FileManager.default.temporaryDirectory.appending(path: fileName(for: .now))
+        guard let png = pngData(image, scale: scale), (try? png.write(to: url, options: .atomic)) != nil else { return nil }
+        return url
+    }
+
     /// Copies an existing PNG (a recent capture) to the clipboard again.
     static func copyFile(_ url: URL) {
         guard let png = try? Data(contentsOf: url) else { return }

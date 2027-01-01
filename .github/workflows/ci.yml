@@ -19,10 +19,12 @@ jobs:
   # (SnapshotTests), so a change can be looked at without building it.
   test:
     if: github.event_name != 'pull_request'
-    runs-on: macos-26
+    runs-on: macos-15 # the oldest macOS Framed supports
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+      - name: Use the newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)" && swift --version
       - run: scripts/test.sh --no-parallel
         env:
           FRAMED_SNAPSHOTS: ${{ github.workspace }}/build/snapshots

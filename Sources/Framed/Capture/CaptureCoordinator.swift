@@ -254,7 +254,7 @@ final class CaptureCoordinator {
         controller.present()
     }
 
-    /// Reopens a saved capture (menu bar "Recent") in a new editor, with its annotations if remembered.
+    /// Opens an image, or reopens a recent capture with its annotations if they're remembered.
     func openFile(_ url: URL) {
         if let document = EditableCopy.restore(url) { return openEditor(document) }
         withFile(url) { openEditor(image: $0, scale: $1) }
@@ -266,14 +266,10 @@ final class CaptureCoordinator {
     }
 
     private func withFile(_ url: URL, _ use: (CGImage, CGFloat) -> Void) {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        guard let (image, scale) = Exporter.read(url) else {
             return presentError(CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: url]))
         }
-        // Exporter tags PNGs with their DPI (144 for Retina), which gives back the original scale.
-        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-        let dpi = properties?[kCGImagePropertyDPIWidth] as? CGFloat ?? 72
-        use(image, max(1, (dpi / 72).rounded()))
+        use(image, scale)
     }
 
     /// Brings open editors to the front (Dock icon click).

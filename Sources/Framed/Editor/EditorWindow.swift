@@ -148,6 +148,16 @@ private struct EditorView: View {
                 .animation(.snappy(duration: 0.2), value: document.isOptionsVisible)
                 .animation(.snappy(duration: 0.2), value: document.showsBackdrop)
             }
+            .overlay {
+                if document.showsShortcuts {
+                    ZStack {
+                        Color.inkDeep.opacity(0.55).contentShape(Rectangle()).onTapGesture { document.showsShortcuts = false }
+                        ShortcutSheet().transition(.scale(scale: 0.96).combined(with: .opacity))
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .animation(.snappy(duration: 0.2), value: document.showsShortcuts)
             .ignoresSafeArea()
             .environment(\.colorScheme, .dark)
     }
@@ -155,17 +165,27 @@ private struct EditorView: View {
     private var titleBar: some View {
         HStack(spacing: 12) {
             HStack(spacing: 6) {
+                Image(systemName: "photo").font(.system(size: 12)).foregroundStyle(Color.sun)
                 Text("Screenshot").foregroundStyle(.secondary)
                 Text(pixelSize).foregroundStyle(.tertiary).monospacedDigit()
                 if let zoom = document.zoomPercent { Text("\(zoom)%").foregroundStyle(.tertiary).monospacedDigit() }
             }
             .font(.system(size: 12.5, weight: .medium))
             .lineLimit(1)
+            .contentShape(Rectangle())
+            // Like a document window's title icon: drags the finished picture out, leaving the editor open.
+            .onDrag {
+                canvas.endTextEditing()
+                guard let image = document.render(), let url = Exporter.temporaryFile(image, scale: document.scale) else { return NSItemProvider() }
+                return NSItemProvider(contentsOf: url) ?? NSItemProvider()
+            }
+            .help("Drag into another app")
             .padding(.leading, 90) // clear of the window buttons
 
             Spacer(minLength: 0)
 
             HStack(spacing: 8) {
+                TitleBarButton(symbol: "keyboard", help: "Shortcuts  ?") { document.showsShortcuts.toggle() }
                 TitleBarButton(symbol: "text.viewfinder", help: "Copy Text  ⇧⌘C") { perform(.copyText) }
                 TitleBarButton(symbol: "pin", help: "Pin to Screen  ⌘P") { perform(.pin) }
                 Button { perform(.copy) } label: { Label("Copy", systemImage: "doc.on.doc").shortcutHint("⌘C") }
