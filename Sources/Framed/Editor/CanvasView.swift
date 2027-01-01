@@ -245,6 +245,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         ctx.addPath(CGPath(roundedRect: picture, cornerWidth: radius, cornerHeight: radius, transform: nil))
         ctx.clip()
         document.drawMarkup(in: ctx, shadowScale: transform.a, draft: draft, hiding: editingTextID)
+        // A label's block grows along with the text being typed in the field on top of it.
+        if textField != nil, document.textVariant == .label {
+            let label = Annotation(kind: .label(origin: textOrigin, string: liveText), color: document.color, size: document.size)
+            AnnotationRenderer.drawBlock(of: label, in: ctx, shadowScale: transform.a)
+        }
         ctx.restoreGState()
 
         if document.tool == .crop { drawCropOverlay(card: card, in: ctx) }
@@ -664,6 +669,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private func beginTextEditing(at p: CGPoint, text: String = "") {
         let field = NSTextField(string: text)
         field.isBordered = false
+        field.drawsBackground = false
         field.focusRingType = .none
         field.delegate = self
         field.cell?.usesSingleLineMode = false
@@ -683,8 +689,6 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         field.font = NSFont.systemFont(ofSize: Annotation.font(for: document.size).pointSize * zoom, weight: .bold)
         let isLabel = document.textVariant == .label
         field.textColor = isLabel ? AnnotationRenderer.contrastingTextColor(for: document.color) : document.color
-        field.drawsBackground = isLabel
-        field.backgroundColor = document.color
         fitTextField()
     }
 
@@ -692,14 +696,19 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         fitTextField()
     }
 
+    /// The text typed so far. An empty last line isn't measured on its own, so it gets a space to hold it open.
+    private var liveText: String {
+        let text = textField?.currentEditor()?.string ?? textField?.stringValue ?? ""
+        return text.isEmpty || text.hasSuffix("\n") ? text + " " : text
+    }
+
     /// Sizes the field to the text being typed plus room for the next characters, so it never
     /// scrolls and hides what's already written. `sizeToFit` can't be used: it measures the
     /// committed value, not the live field-editor text.
     private func fitTextField() {
         guard let field = textField, let font = field.font else { return }
-        let text = field.currentEditor()?.string ?? field.stringValue
-        // A trailing newline isn't measured on its own, so give it something to hold the line open.
-        let measured = NSAttributedString(string: text.isEmpty || text.hasSuffix("\n") ? text + " " : text, attributes: [.font: font]).size()
+        let measured = NSAttributedString(string: liveText, attributes: [.font: font]).size()
+        needsDisplay = true
         field.setFrameSize(CGSize(width: ceil(measured.width) + font.pointSize * 1.5, height: ceil(measured.height) + 4))
     }
 

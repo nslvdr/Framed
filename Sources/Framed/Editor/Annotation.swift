@@ -450,18 +450,24 @@ enum AnnotationRenderer {
             NSAttributedString(string: string, attributes: annotation.textAttributes(shadowScale: shadowScale)).draw(at: origin)
 
         case .label(let origin, let string):
-            let block = annotation.bounds, radius = min(7 * annotation.size.factor, block.height / 2)
-            ctx.setShadow(offset: CGSize(width: 0, height: -shadowScale), blur: 3 * shadowScale, color: softShadow)
-            ctx.addPath(CGPath(roundedRect: block, cornerWidth: radius, cornerHeight: radius, transform: nil))
-            ctx.setFillColor(color)
-            ctx.fillPath()
-            ctx.setShadow(offset: .zero, blur: 0, color: nil)
+            drawBlock(of: annotation, in: ctx, shadowScale: shadowScale)
             NSAttributedString(string: string, attributes: [.font: Annotation.font(for: annotation.size),
                                                             .foregroundColor: contrastingTextColor(for: annotation.color)]).draw(at: origin)
 
         case .spotlight:
             break // drawn for all of them together, by `dim`
         }
+    }
+
+    /// The colored block a label's text sits on.
+    static func drawBlock(of label: Annotation, in ctx: CGContext, shadowScale: CGFloat) {
+        let block = label.bounds, radius = min(7 * label.size.factor, block.height / 2)
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -shadowScale), blur: 3 * shadowScale, color: NSColor.black.withAlphaComponent(0.3).cgColor)
+        ctx.addPath(CGPath(roundedRect: block, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        ctx.setFillColor(label.color.cgColor)
+        ctx.fillPath()
+        ctx.restoreGState()
     }
 
     /// Darkens `area`, except under the spotlights.
