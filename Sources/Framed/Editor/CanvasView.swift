@@ -475,6 +475,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             document.select(step)
             gesture = .move(original: step, start: p) // keep holding to fine-tune where it lands
             liveEditStarted = true // part of the same undo step as placing it
+        case .crop where event.clickCount == 2 && document.visibleCrop.contains(raw):
+            document.finishCrop()
         case .crop:
             let edges = cropEdges(at: raw)
             if !edges.isEmpty {
@@ -498,7 +500,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     /// Shift straightens what's being drawn right away, without waiting for the mouse to move.
     override func flagsChanged(with event: NSEvent) {
         switch gesture {
-        case .draw, .handle: drag(to: window?.mouseLocationOutsideOfEventStream ?? event.locationInWindow, modifiers: event.modifierFlags)
+        case .draw, .handle, .crop: drag(to: window?.mouseLocationOutsideOfEventStream ?? event.locationInWindow, modifiers: event.modifierFlags)
         default: super.flagsChanged(with: event)
         }
     }
@@ -511,7 +513,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             draft = makeDraft(from: origin, to: p, constrained: modifiers.contains(.shift))
             needsDisplay = true
         case .crop(let origin):
-            cropDraft = CGRect(corners: origin, p)
+            cropDraft = CGRect(corners: origin, modifiers.contains(.shift) ? Annotation.squared(p, from: origin) : p)
             needsDisplay = true
         case .cropMove(let original, let start):
             let raw = imagePoint(at: location, clamped: false), all = document.imageBounds

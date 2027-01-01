@@ -307,7 +307,7 @@ private struct OptionsPopover: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help([.cover: "Solid block: nothing underneath can be recovered", .spotlight: "Spotlight: dims everything around it"][variant] ?? variant.title)
+                .help(variant.hint)
                 .accessibilityLabel(variant.title)
                 .accessibilityAddTraits(document.variant == variant ? .isSelected : [])
             }

@@ -49,6 +49,7 @@ final class PinnedCapture: NSPanel {
         guard event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command else { return super.performKeyEquivalent(with: event) }
         switch event.charactersIgnoringModifiers?.lowercased() {
         case "c": copyImage()
+        case "s": saveImage()
         case "w": unpin()
         default: return super.performKeyEquivalent(with: event)
         }
@@ -62,6 +63,16 @@ final class PinnedCapture: NSPanel {
 
     @objc fileprivate func copyImage() {
         if Exporter.copy(image, scale: scale) != nil { MenuBarController.shared.flashConfirmation() }
+    }
+
+    @objc fileprivate func saveImage() {
+        do {
+            try Exporter.save(image, scale: scale)
+            MenuBarController.shared.flashConfirmation()
+        } catch {
+            NSApp.activate()
+            NSAlert(error: error).runModal()
+        }
     }
 
     @objc fileprivate func edit() {
@@ -116,7 +127,7 @@ private final class PinnedView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
-        for (title, action) in [("Copy", #selector(PinnedCapture.copyImage)), ("Open in Editor", #selector(PinnedCapture.edit)),
+        for (title, action) in [("Copy", #selector(PinnedCapture.copyImage)), ("Save", #selector(PinnedCapture.saveImage)), ("Open in Editor", #selector(PinnedCapture.edit)),
                                 ("Unpin", #selector(PinnedCapture.unpin))] {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = panel
         }

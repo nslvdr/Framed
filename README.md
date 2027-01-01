@@ -62,7 +62,8 @@ The menu bar panel has a Capture button (click or Return to repeat your last met
 | A R T P H B N C | Arrow or line, rectangle, ellipse or spotlight (dims everything around it), text or label (click existing text to edit), pen, highlighter, pixelate or cover, numbered step, crop. Again for the tool's other shape |
 | 1 – 8 | Color |
 | V | Select: drag to move, handles to resize, double-click text to edit |
-| ⇧ | While drawing or resizing: straight lines and squares |
+| ⇧ | While drawing, resizing or cropping: straight lines and squares |
+| Double-click / Return | Apply the crop |
 | ⇧Return | New line in a text |
 | Arrows / ⇧arrows | Nudge the selection by 1 / 10 points |
 | Tab / ⇧Tab | Select the next / previous annotation |

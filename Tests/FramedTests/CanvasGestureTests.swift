@@ -12,6 +12,7 @@ struct CanvasGestureTests {
     private let center = CGPoint(x: 200, y: 184)
 
     init() {
+        _ = NSApplication.shared
         let ctx = CGContext(data: nil, width: 200, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         document = EditorDocument(image: ctx.makeImage()!, scale: 1)
@@ -22,9 +23,9 @@ struct CanvasGestureTests {
         window.contentView = canvas
     }
 
-    private func mouse(_ type: NSEvent.EventType, _ p: CGPoint, _ modifiers: NSEvent.ModifierFlags = []) -> NSEvent {
+    private func mouse(_ type: NSEvent.EventType, _ p: CGPoint, _ modifiers: NSEvent.ModifierFlags = [], clicks: Int = 1) -> NSEvent {
         NSEvent.mouseEvent(with: type, location: canvas.convert(p, to: nil), modifierFlags: modifiers, timestamp: 0,
-                           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!
     }
 
     private func drag(from a: CGPoint, to b: CGPoint, _ modifiers: NSEvent.ModifierFlags = []) {
@@ -101,6 +102,19 @@ struct CanvasGestureTests {
         guard case .spotlight? = document.selected?.kind else { Issue.record("no spotlight"); return }
         press("r", code: 15) // turns it into the next shape
         guard case .rect? = document.selected?.kind else { Issue.record("no rectangle"); return }
+    }
+
+    @Test func shiftCropsASquareAndADoubleClickAppliesAnAdjustedCrop() {
+        document.tool = .crop
+        drag(from: center, to: CGPoint(x: center.x + 62, y: center.y + 31), .shift)
+        #expect(document.tool == .arrow) // a fresh crop applies right away
+        #expect(document.state.crop.width == document.state.crop.height)
+
+        document.tool = .crop
+        document.pendingCrop = CGRect(x: 50, y: 50, width: 100, height: 100)
+        canvas.mouseDown(with: mouse(.leftMouseDown, center, clicks: 2))
+        #expect(document.tool == .arrow)
+        #expect(document.state.crop == CGRect(x: 50, y: 50, width: 100, height: 100))
     }
 
     @Test func zoomFollowsTheKeysAndCommandZeroFitsOnAnyLayout() {

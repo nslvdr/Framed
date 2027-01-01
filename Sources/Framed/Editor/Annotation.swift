@@ -74,6 +74,14 @@ enum Variant: CaseIterable, Identifiable {
         case .cover: "Cover"
         }
     }
+    /// Tooltip, for the ones whose icon doesn't say it all.
+    var hint: String {
+        switch self {
+        case .cover: "Solid block: nothing underneath can be recovered"
+        case .spotlight: "Spotlight: dims everything around it"
+        default: title
+        }
+    }
     var symbol: String {
         switch self {
         case .arrow: "arrow.up.right"
