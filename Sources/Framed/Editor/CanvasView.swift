@@ -33,9 +33,14 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     /// How far the user has zoomed in beyond the fitted size (1), and how far the view is moved.
     private var magnification: CGFloat = 1
     private var pan = CGPoint.zero
+    /// What's shown on the way to a new target, and the target last seen (see `followTarget`).
+    private var movingRect: CGRect?
+    private var lastTarget: CGRect
+    private var transition: Timer?
 
     init(document: EditorDocument) {
         self.document = document
+        lastTarget = document.outerRect
         super.init(frame: .zero)
         observeDocument()
     }
@@ -66,6 +71,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             Task { @MainActor in
                 guard let self else { return }
                 if ![.text, .select].contains(self.document.tool) { self.endTextEditing() }
+                self.followTarget()
                 self.styleTextField()
                 self.needsDisplay = true
                 self.refreshCursor()
@@ -80,7 +86,42 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private var region: CGRect { document.tool == .crop ? document.imageBounds : document.state.crop }
 
     /// What's shown: the region, plus the backdrop around it (out of the way while cropping).
-    private var shownRect: CGRect { document.tool == .crop ? document.imageBounds : document.outerRect }
+    private var shownRect: CGRect { movingRect ?? targetRect }
+    private var targetRect: CGRect { document.tool == .crop ? document.imageBounds : document.outerRect }
+
+    /// Glides to a new `targetRect` (cropped, framed, undone…) instead of jumping there.
+    private func followTarget() {
+        let target = targetRect
+        guard target != lastTarget else { return }
+        let start = movingRect ?? lastTarget
+        lastTarget = target
+        transition?.invalidate()
+        transition = nil
+        movingRect = nil
+        guard window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+
+        movingRect = start
+        let began = CACurrentMediaTime(), duration = 0.22
+        let timer = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.glide(from: start, to: target, progress: min((CACurrentMediaTime() - began) / duration, 1)) }
+        }
+        transition = timer
+        RunLoop.main.add(timer, forMode: .common) // keeps going during a drag
+    }
+
+    private func glide(from start: CGRect, to target: CGRect, progress: CGFloat) {
+        let eased = 1 - pow(1 - progress, 3)
+        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * eased }
+        movingRect = CGRect(x: mix(start.minX, target.minX), y: mix(start.minY, target.minY),
+                            width: mix(start.width, target.width), height: mix(start.height, target.height))
+        if progress == 1 {
+            transition?.invalidate()
+            transition = nil
+            movingRect = nil
+        }
+        needsDisplay = true
+    }
+
 
     private var available: CGRect {
         let i = Self.insets
@@ -189,7 +230,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         ctx.saveGState()
         ctx.clip(to: card)
         ctx.concatenate(transform)
-        ctx.interpolationQuality = zoom > 3 ? .none : .high // up close, show the actual pixels
+        ctx.interpolationQuality = movingRect != nil ? .low : zoom > 3 ? .none : .high // fast while gliding; up close, the actual pixels
         if document.tool == .crop {
             document.drawContent(in: ctx, shadowScale: transform.a)
         } else {
