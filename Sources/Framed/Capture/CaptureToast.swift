@@ -38,11 +38,8 @@ final class CaptureToast {
         panel.contentView = host
         panel.alphaValue = 0
         panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.18
-            panel.animator().alphaValue = 1
-        }
         self.panel = panel
+        fade(to: 1, duration: 0.18)
         scheduleDismissal()
     }
 
@@ -56,13 +53,17 @@ final class CaptureToast {
         dismissal?.cancel()
         dismissal = Task { [weak self] in
             try? await Task.sleep(for: Self.visibleTime)
-            guard !Task.isCancelled, let self, let panel else { return }
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.3
-                panel.animator().alphaValue = 0
-            }
+            guard !Task.isCancelled, let self else { return }
+            fade(to: 0, duration: 0.3)
             try? await Task.sleep(for: .milliseconds(320))
-            if !Task.isCancelled { close() } else { panel.alphaValue = 1 } // hovered while fading: keep it
+            if Task.isCancelled { fade(to: 1, duration: 0.1) } else { close() } // hovered while fading: keep it
+        }
+    }
+
+    private func fade(to alpha: CGFloat, duration: TimeInterval) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            panel?.animator().alphaValue = alpha
         }
     }
 }

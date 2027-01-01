@@ -50,6 +50,18 @@ enum Tool: String, CaseIterable, Identifiable {
 
     /// Whether the tool draws markup that has a color and size.
     var isStyled: Bool { ![.select, .pixelate, .crop].contains(self) }
+
+    /// Whether what was just drawn stays selected, to be adjusted without switching tools. Not the
+    /// freehand ones: their next stroke often starts right on top of the last.
+    var selectsNewAnnotations: Bool { [.arrow, .rect, .pixelate, .step].contains(self) }
+}
+
+/// How the Pixelate tool hides what's under it.
+enum HideStyle: CaseIterable, Identifiable {
+    case pixelate, cover
+    var id: Self { self }
+    var title: String { self == .pixelate ? "Pixelate" : "Cover" }
+    var symbol: String { self == .pixelate ? "checkerboard.rectangle" : "rectangle.fill" }
 }
 
 /// Thin / medium / bold. Scales stroke width, text size and step badge size.
@@ -68,12 +80,17 @@ struct Annotation: Identifiable {
         case pen([CGPoint])
         case highlighter([CGPoint])
         case pixelate(CGRect)
+        /// A solid block, for text that must not be recoverable.
+        case cover(CGRect)
         case step(center: CGPoint, number: Int)
         case text(origin: CGPoint, string: String)
 
         /// Whether color and size mean anything for this kind.
         var isStyled: Bool {
-            if case .pixelate = self { false } else { true }
+            switch self {
+            case .pixelate, .cover: false
+            default: true
+            }
         }
     }
 
@@ -110,7 +127,7 @@ struct Annotation: Identifiable {
     var isMeaningful: Bool {
         switch kind {
         case .arrow(let a, let b): hypot(b.x - a.x, b.y - a.y) >= 6
-        case .rect(let r), .pixelate(let r): r.width >= 3 && r.height >= 3
+        case .rect(let r), .pixelate(let r), .cover(let r): r.width >= 3 && r.height >= 3
         case .pen(let pts), .highlighter(let pts): pts.count >= 2
         case .step: true
         case .text(_, let s): !s.isEmpty
@@ -124,7 +141,7 @@ struct Annotation: Identifiable {
         switch kind {
         case .arrow(let a, let b): CGRect(corners: a, b).insetBy(dx: -lineWidth, dy: -lineWidth)
         case .rect(let r): r.insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
-        case .pixelate(let r): r
+        case .pixelate(let r), .cover(let r): r
         case .pen(let pts), .highlighter(let pts): Self.boundingBox(pts).insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
         case .step(let c, _): CGRect(x: c.x - stepRadius, y: c.y - stepRadius, width: stepRadius * 2, height: stepRadius * 2)
         case .text(let origin, let string): CGRect(origin: origin, size: NSAttributedString(string: string, attributes: textAttributes).size())
@@ -143,7 +160,7 @@ struct Annotation: Identifiable {
             return outer.contains(p) && (inner.isNull || !inner.contains(p))
         case .pen(let pts), .highlighter(let pts):
             return zip(pts, pts.dropFirst()).contains { Self.distance(p, toSegment: $0, $1) <= lineWidth / 2 + tolerance }
-        case .pixelate, .step, .text:
+        case .pixelate, .cover, .step, .text:
             return bounds.insetBy(dx: -tolerance, dy: -tolerance).contains(p)
         }
     }
@@ -155,6 +172,7 @@ struct Annotation: Identifiable {
         case .arrow(let a, let b): .arrow(from: move(a), to: move(b))
         case .rect(let r): .rect(r.offsetBy(dx: dx, dy: dy))
         case .pixelate(let r): .pixelate(r.offsetBy(dx: dx, dy: dy))
+        case .cover(let r): .cover(r.offsetBy(dx: dx, dy: dy))
         case .pen(let pts): .pen(pts.map(move))
         case .highlighter(let pts): .highlighter(pts.map(move))
         case .step(let c, let n): .step(center: move(c), number: n)
@@ -167,26 +185,46 @@ struct Annotation: Identifiable {
     var handles: [CGPoint] {
         switch kind {
         case .arrow(let a, let b): [a, b]
-        case .rect(let r), .pixelate(let r):
+        case .rect(let r), .pixelate(let r), .cover(let r):
             [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
         default: []
         }
     }
 
-    /// Returns a copy with handle `index` (from `handles`) dragged to `p`.
-    func movingHandle(_ index: Int, to p: CGPoint) -> Annotation {
+    /// Returns a copy with handle `index` (from `handles`) dragged to `p`. `constrained` (Shift)
+    /// snaps arrows to 45° steps and keeps rectangles square.
+    func movingHandle(_ index: Int, to p: CGPoint, constrained: Bool = false) -> Annotation {
         var copy = self
+        func box() -> CGRect {
+            let opposite = handles[(index + 2) % 4]
+            return CGRect(corners: opposite, constrained ? Self.squared(p, from: opposite) : p)
+        }
         switch kind {
         case .arrow(let a, let b):
-            copy.kind = index == 0 ? .arrow(from: p, to: b) : .arrow(from: a, to: p)
-        case .rect:
-            copy.kind = .rect(CGRect(corners: handles[(index + 2) % 4], p))
-        case .pixelate:
-            copy.kind = .pixelate(CGRect(corners: handles[(index + 2) % 4], p))
-        default:
-            break
+            let fixed = index == 0 ? b : a
+            let end = constrained ? Self.snapped(p, from: fixed) : p
+            copy.kind = index == 0 ? .arrow(from: end, to: b) : .arrow(from: a, to: end)
+        case .rect: copy.kind = .rect(box())
+        case .pixelate: copy.kind = .pixelate(box())
+        case .cover: copy.kind = .cover(box())
+        default: break
         }
         return copy
+    }
+
+    /// `p` moved to the nearest multiple of 45° around `origin`.
+    static func snapped(_ p: CGPoint, from origin: CGPoint) -> CGPoint {
+        let dx = p.x - origin.x, dy = p.y - origin.y
+        let angle = (atan2(dy, dx) / (.pi / 4)).rounded() * .pi / 4
+        let length = dx * cos(angle) + dy * sin(angle) // projected, so the end stays under the mouse
+        return CGPoint(x: origin.x + cos(angle) * length, y: origin.y + sin(angle) * length)
+    }
+
+    /// `p` moved so that it spans a square with `origin`.
+    static func squared(_ p: CGPoint, from origin: CGPoint) -> CGPoint {
+        let dx = p.x - origin.x, dy = p.y - origin.y
+        let side = min(abs(dx), abs(dy))
+        return CGPoint(x: origin.x + (dx < 0 ? -side : side), y: origin.y + (dy < 0 ? -side : side))
     }
 
     private static func boundingBox(_ pts: [CGPoint]) -> CGRect {
@@ -238,6 +276,10 @@ enum AnnotationRenderer {
             guard let pixelated else { return }
             ctx.clip(to: rect)
             drawImage(pixelated, in: imageBounds, ctx: ctx)
+
+        case .cover(let rect):
+            ctx.setFillColor(Theme.inkDeep.cgColor)
+            ctx.fill(rect)
 
         case .step(let center, let number):
             let radius = annotation.stepRadius
@@ -293,12 +335,24 @@ enum AnnotationRenderer {
 
     private static func stroke(_ points: [CGPoint], in ctx: CGContext, color: CGColor, width: CGFloat) {
         guard points.count > 1 else { return }
-        ctx.addLines(between: points)
+        ctx.addPath(smoothPath(points))
         ctx.setStrokeColor(color)
         ctx.setLineWidth(width)
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
         ctx.strokePath()
+    }
+
+    /// A curve through the midpoints of `points`, which rounds off the corners between mouse samples.
+    static func smoothPath(_ points: [CGPoint]) -> CGPath {
+        let path = CGMutablePath()
+        guard let first = points.first, let last = points.last else { return path }
+        path.move(to: first)
+        for (a, b) in zip(points.dropFirst(), points.dropFirst(2)) {
+            path.addQuadCurve(to: CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), control: a)
+        }
+        path.addLine(to: last)
+        return path
     }
 
     private static func contrastingTextColor(for color: NSColor) -> NSColor {

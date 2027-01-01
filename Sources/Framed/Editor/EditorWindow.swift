@@ -200,6 +200,7 @@ private struct Dock: View {
             .buttonStyle(.plain)
             .disabled(!document.hasStyleOptions)
             .opacity(document.hasStyleOptions ? 1 : 0.35)
+            .accessibilityLabel("Color and size")
             .help("Color & size")
 
             DockSeparator()
@@ -220,6 +221,34 @@ private struct OptionsPopover: View {
     @Bindable var document: EditorDocument
 
     var body: some View {
+        Group {
+            if document.hasHideOptions { hideOptions } else { styleOptions }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .framedPanel(cornerRadius: 12)
+        .focusable(false)
+    }
+
+    private var hideOptions: some View {
+        HStack(spacing: 4) {
+            ForEach(HideStyle.allCases) { style in
+                Button { document.setHideStyle(style) } label: {
+                    Label(style.title, systemImage: style.symbol)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.ink)
+                        .padding(.horizontal, 9)
+                        .frame(height: 26)
+                        .background { if document.hideStyle == style { ChoiceTile() } }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(style == .pixelate ? "Blur into blocks" : "Solid block: nothing underneath can be recovered")
+            }
+        }
+    }
+
+    private var styleOptions: some View {
         HStack(spacing: 14) {
             HStack(spacing: 7) {
                 ForEach(EditorDocument.palette, id: \.self) { color in
@@ -246,12 +275,7 @@ private struct OptionsPopover: View {
                             .fill(Color.ink)
                             .frame(width: 14, height: [2, 4, 7][size.rawValue])
                             .frame(width: 30, height: 26)
-                            .background {
-                                if document.size == size {
-                                    RoundedRectangle(cornerRadius: 7).fill(Color.sand)
-                                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.clay))
-                                }
-                            }
+                            .background { if document.size == size { ChoiceTile() } }
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -259,10 +283,14 @@ private struct OptionsPopover: View {
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .framedPanel(cornerRadius: 12)
-        .focusable(false)
+    }
+}
+
+/// Marks the chosen option in a popover.
+private struct ChoiceTile: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 7).fill(Color.sand)
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.clay))
     }
 }
 
@@ -299,6 +327,8 @@ private struct DockButton: View {
         .focusable(false)
         .onHover { hover.isHovering = $0 }
         .help(help)
+        .accessibilityLabel(help.components(separatedBy: "  ")[0])
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 

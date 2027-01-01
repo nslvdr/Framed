@@ -17,7 +17,8 @@ final class EditorDocument {
     let image: CGImage
     let scale: CGFloat
     let imageBounds: CGRect
-    @ObservationIgnored let pixelated: CGImage?
+    /// Made on first use: on a large display it would noticeably delay the editor opening.
+    @ObservationIgnored private(set) lazy var pixelated = Self.makePixelated(image, blockSize: 12 * scale)
 
     private(set) var state: State
     private var undoStack: [State] = []
@@ -26,7 +27,8 @@ final class EditorDocument {
     var tool: Tool = .arrow {
         didSet {
             guard tool != oldValue else { return }
-            if tool != .select { selectedID = nil }
+            selectedID = nil
+            if (tool == .highlighter) != (oldValue == .highlighter) { swap(&color, &otherColor) }
             showsOptions = false
             if tool == .crop { toolBeforeCrop = oldValue }
             if oldValue == .crop, let pending = pendingCrop { // leaving crop applies its adjustments
@@ -36,7 +38,11 @@ final class EditorDocument {
         }
     }
     private(set) var color: NSColor = .systemRed
+    /// The highlighter keeps its own color (a red marker makes text hard to read); this holds
+    /// whichever of the two isn't in use.
+    @ObservationIgnored private var otherColor: NSColor = .systemYellow
     private(set) var size: StrokeSize = .medium
+    private(set) var hideStyle: HideStyle = .pixelate
     private(set) var selectedID: UUID?
     /// Whether the color/size popover above the dock is open.
     var showsOptions = false
@@ -51,15 +57,17 @@ final class EditorDocument {
         self.scale = scale
         imageBounds = CGRect(x: 0, y: 0, width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         state = State(crop: imageBounds)
-        pixelated = Self.makePixelated(image, blockSize: 12 * scale)
     }
 
     var selected: Annotation? { state.annotations.first { $0.id == selectedID } }
 
     /// Color and size apply to styled tools, or to a selected annotation.
-    var hasStyleOptions: Bool { tool.isStyled || (tool == .select && selected != nil) }
+    var hasStyleOptions: Bool { selected.map(\.kind.isStyled) ?? tool.isStyled }
 
-    var isOptionsVisible: Bool { showsOptions && hasStyleOptions }
+    /// Pixelate or Cover, for the Pixelate tool or a selected annotation made with it.
+    var hasHideOptions: Bool { selected.map { !$0.kind.isStyled } ?? (tool == .pixelate) }
+
+    var isOptionsVisible: Bool { showsOptions && (hasStyleOptions || hasHideOptions) }
 
     /// The crop as currently shown, including pending crop-mode adjustments.
     var visibleCrop: CGRect { pendingCrop ?? state.crop }
@@ -102,6 +110,11 @@ final class EditorDocument {
 
     /// Makes `annotation`'s color and size the current drawing style, without changing anything.
     func adoptStyle(of annotation: Annotation) {
+        switch annotation.kind {
+        case .pixelate: hideStyle = .pixelate
+        case .cover: hideStyle = .cover
+        default: break
+        }
         guard annotation.kind.isStyled else { return }
         color = annotation.color
         size = annotation.size
@@ -119,13 +132,49 @@ final class EditorDocument {
         if selected?.size != size { updateSelected { $0.size = size } }
     }
 
+    /// Sets how the Pixelate tool hides things, and changes the selected one if any.
+    func setHideStyle(_ style: HideStyle) {
+        hideStyle = style
+        switch (selected?.kind, style) {
+        case (.pixelate(let rect)?, .cover): updateSelected { $0.kind = .cover(rect) }
+        case (.cover(let rect)?, .pixelate): updateSelected { $0.kind = .pixelate(rect) }
+        default: break
+        }
+    }
+
+    /// Moves the selected annotation; `continuing` extends the previous nudge's undo step (key repeat).
+    func nudgeSelected(dx: CGFloat, dy: CGFloat, continuing: Bool) {
+        guard let selected else { return }
+        if !continuing { beginLiveEdit() }
+        replaceLive(selected.offsetBy(dx: dx, dy: dy))
+    }
+
+    /// Adds a copy of the selected annotation next to it and selects that. A step gets the next number.
+    func duplicateSelected() {
+        guard let selected else { return }
+        var copy = Annotation(kind: selected.offsetBy(dx: 14, dy: 14).kind, color: selected.color, size: selected.size)
+        if case .step(let center, _) = copy.kind { copy.kind = .step(center: center, number: nextStepNumber) }
+        add(copy)
+        select(copy)
+    }
+
     func deleteSelected() {
         guard let id = selectedID else { return }
         remove(id)
     }
 
+    /// Removes an annotation. Later steps move up a number, so the sequence never has a gap.
     func remove(_ id: UUID) {
-        apply { $0.annotations.removeAll { $0.id == id } }
+        guard let removed = state.annotations.first(where: { $0.id == id }) else { return }
+        apply { state in
+            state.annotations.removeAll { $0.id == id }
+            guard case .step(_, let gap) = removed.kind else { return }
+            for index in state.annotations.indices {
+                if case .step(let center, let number) = state.annotations[index].kind, number > gap {
+                    state.annotations[index].kind = .step(center: center, number: number - 1)
+                }
+            }
+        }
         if selectedID == id { selectedID = nil }
     }
 
@@ -145,6 +194,7 @@ final class EditorDocument {
     func cancelLiveEdit() {
         guard let previous = undoStack.popLast() else { return }
         state = previous
+        dropStaleSelection()
     }
 
     /// Replaces an annotation in place without recording undo; pair with `beginLiveEdit`.

@@ -75,13 +75,15 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     private var region: CGRect { document.tool == .crop ? document.imageBounds : document.state.crop }
 
-    /// Image points → view points. Scales the region (up or down) to fill the free area, keeping its aspect ratio.
+    /// Image points → view points. Centers the region in the free area at its real size, or smaller to fit.
     private var transform: CGAffineTransform {
         let region = region
         let i = Self.insets
         let available = CGRect(x: i.left, y: i.top, width: bounds.width - i.left - i.right, height: bounds.height - i.top - i.bottom)
         guard region.width > 0, region.height > 0, available.width > 0, available.height > 0 else { return .identity }
-        let zoom = min(available.width / region.width, available.height / region.height)
+        // Shrinks to fit, but barely enlarges: past their real size, small captures only turn blurry.
+        let limit = min(max(480 / max(region.width, region.height), 1), 2)
+        let zoom = min(available.width / region.width, available.height / region.height, limit)
         let origin = CGPoint(x: (available.midX - region.width * zoom / 2).rounded(), y: (available.midY - region.height * zoom / 2).rounded())
         return CGAffineTransform(translationX: origin.x, y: origin.y)
             .scaledBy(x: zoom, y: zoom)
@@ -103,30 +105,27 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let transform = transform
         let card = region.applying(transform)
-        let cardPath = CGPath(roundedRect: card, cornerWidth: 10, cornerHeight: 10, transform: nil)
 
+        // The shadow is drawn around the image only, so see-through corners (window captures) show
+        // the wall behind them, as they will in the exported file.
         ctx.saveGState()
+        ctx.addRect(bounds)
+        ctx.addRect(card)
+        ctx.clip(using: .evenOdd)
         ctx.setShadow(offset: CGSize(width: 0, height: -24), blur: 60, color: NSColor.black.withAlphaComponent(0.55).cgColor)
-        ctx.addPath(cardPath)
-        ctx.setFillColor(NSColor.black.cgColor)
-        ctx.fillPath()
+        ctx.setFillColor(.black)
+        ctx.fill(card)
         ctx.restoreGState()
 
         ctx.saveGState()
-        ctx.addPath(cardPath)
-        ctx.clip()
+        ctx.clip(to: card)
         ctx.concatenate(transform)
         ctx.interpolationQuality = .high
         document.drawContent(in: ctx, draft: draft, hiding: editingTextID)
         ctx.restoreGState()
 
-        ctx.addPath(cardPath)
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.07).cgColor)
-        ctx.setLineWidth(1)
-        ctx.strokePath()
-
         if document.tool == .crop { drawCropOverlay(card: card, in: ctx) }
-        if document.tool == .select, let selected = document.selected { drawSelection(selected, in: ctx) }
+        if document.tool != .crop, let selected = document.selected { drawSelection(selected, in: ctx) }
     }
 
     private func drawCropOverlay(card: CGRect, in ctx: CGContext) {
@@ -210,9 +209,12 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private func updateCursor(at windowPoint: CGPoint) {
         let p = convert(windowPoint, from: nil).applying(transform.inverted())
         let overImage = region.contains(p)
+        let overHandle = handleIndex(at: p) != nil
+        if document.tool.selectsNewAnnotations, overHandle || isOverSelection(p) {
+            return (overHandle ? NSCursor.crosshair : .openHand).set()
+        }
         switch document.tool {
         case .select:
-            let overHandle = handleIndex(at: p) != nil
             let overAnnotation = document.annotation(at: p, tolerance: 4 / zoom) != nil
             (overHandle ? NSCursor.crosshair : overAnnotation ? .openHand : .arrow).set()
         case .text:
@@ -237,11 +239,24 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         let p = imagePoint(event)
         let raw = imagePoint(event, clamped: false)
         let onImage = region.contains(raw)
+        // What was just drawn can be adjusted right away, without switching to Select.
+        if let selected = document.selected, document.tool != .crop {
+            if let index = handleIndex(at: raw) {
+                gesture = .handle(original: selected, index: index)
+                return
+            }
+            if document.tool != .select {
+                if isOverSelection(raw) {
+                    gesture = .move(original: selected, start: p)
+                    NSCursor.closedHand.set()
+                    return
+                }
+                document.select(nil)
+            }
+        }
         switch document.tool {
         case .select:
-            if let selected = document.selected, let index = handleIndex(at: raw) {
-                gesture = .handle(original: selected, index: index)
-            } else if let hit = document.annotation(at: raw, tolerance: 4 / zoom) {
+            if let hit = document.annotation(at: raw, tolerance: 4 / zoom) {
                 if event.clickCount == 2, case .text = hit.kind {
                     beginTextEditing(editing: hit)
                     return
@@ -260,13 +275,17 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             }
         case .step:
             guard onImage else { return }
-            document.add(Annotation(kind: .step(center: p, number: document.nextStepNumber), color: document.color, size: document.size))
+            let step = Annotation(kind: .step(center: p, number: document.nextStepNumber), color: document.color, size: document.size)
+            document.add(step)
+            document.select(step)
+            gesture = .move(original: step, start: p) // keep holding to fine-tune where it lands
+            liveEditStarted = true // part of the same undo step as placing it
         case .crop:
             let edges = cropEdges(at: raw)
             gesture = edges.isEmpty ? .crop(origin: p) : .cropResize(original: document.visibleCrop, edges: edges, start: raw)
         default:
             gesture = .draw(origin: p)
-            draft = makeDraft(from: p, to: p)
+            draft = makeDraft(from: p, to: p, constrained: false)
         }
     }
 
@@ -275,7 +294,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         let p = imagePoint(event)
         switch gesture {
         case .draw(let origin):
-            draft = makeDraft(from: origin, to: p)
+            draft = makeDraft(from: origin, to: p, constrained: event.modifierFlags.contains(.shift))
             needsDisplay = true
         case .crop(let origin):
             cropDraft = CGRect(corners: origin, p)
@@ -290,7 +309,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             document.replaceLive(original.offsetBy(dx: p.x - start.x, dy: p.y - start.y))
         case .handle(let original, let index):
             startLiveEditIfNeeded()
-            document.replaceLive(original.movingHandle(index, to: p))
+            document.replaceLive(original.movingHandle(index, to: p, constrained: event.modifierFlags.contains(.shift)))
         }
     }
 
@@ -316,7 +335,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                 document.pendingCrop = cropDraft
             }
         case .draw:
-            if let draft, draft.isMeaningful { document.add(draft) }
+            if let draft, draft.isMeaningful {
+                document.add(draft)
+                if document.tool.selectsNewAnnotations { document.select(draft) }
+            }
         case .handle:
             // Don't let resizing collapse an annotation into an invisible, ungrabbable sliver.
             if liveEditStarted, document.selected?.isMeaningful == false { document.cancelLiveEdit() }
@@ -336,6 +358,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         CropEdges.hit(p, rect: document.visibleCrop, tolerance: 6 / zoom)
     }
 
+    /// Whether `p` grabs the annotation that is already selected.
+    private func isOverSelection(_ p: CGPoint) -> Bool {
+        document.selected?.contains(p, tolerance: 4 / zoom) == true
+    }
+
     private func textAnnotation(at p: CGPoint) -> Annotation? {
         guard let hit = document.annotation(at: p, tolerance: 2 / zoom), case .text = hit.kind else { return nil }
         return hit
@@ -346,16 +373,21 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         return selected.handles.firstIndex { hypot($0.x - p.x, $0.y - p.y) <= 7 / zoom }
     }
 
-    /// Builds the in-progress annotation for the current tool.
-    private func makeDraft(from origin: CGPoint, to p: CGPoint) -> Annotation? {
+    /// Builds the in-progress annotation for the current tool. `constrained` (Shift) gives straight
+    /// lines in 45° steps, and squares.
+    private func makeDraft(from origin: CGPoint, to p: CGPoint, constrained: Bool) -> Annotation? {
+        func box() -> CGRect { CGRect(corners: origin, constrained ? Annotation.squared(p, from: origin) : p) }
+        func line() -> CGPoint { constrained ? Annotation.snapped(p, from: origin) : p }
+        func stroke(_ points: [CGPoint]) -> [CGPoint] { constrained ? [origin, line()] : points + [p] }
+
         let kind: Annotation.Kind
         switch (document.tool, draft?.kind) {
-        case (.arrow, _): kind = .arrow(from: origin, to: p)
-        case (.rect, _): kind = .rect(CGRect(corners: origin, p))
-        case (.pixelate, _): kind = .pixelate(CGRect(corners: origin, p))
-        case (.pen, .pen(let pts)?): kind = .pen(pts + [p])
+        case (.arrow, _): kind = .arrow(from: origin, to: line())
+        case (.rect, _): kind = .rect(box())
+        case (.pixelate, _): kind = document.hideStyle == .cover ? .cover(box()) : .pixelate(box())
+        case (.pen, .pen(let points)?): kind = .pen(stroke(points))
         case (.pen, _): kind = .pen([p])
-        case (.highlighter, .highlighter(let pts)?): kind = .highlighter(pts + [p])
+        case (.highlighter, .highlighter(let points)?): kind = .highlighter(stroke(points))
         case (.highlighter, _): kind = .highlighter([p])
         default: return nil
         }
@@ -380,7 +412,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         field.drawsBackground = false
         field.focusRingType = .none
         field.delegate = self
-        field.cell?.usesSingleLineMode = true
+        field.cell?.usesSingleLineMode = false
+        field.cell?.wraps = false
         let viewPoint = p.applying(transform)
         field.frame.origin = CGPoint(x: viewPoint.x - 2, y: viewPoint.y)
         textOrigin = p
@@ -408,9 +441,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private func fitTextField() {
         guard let field = textField, let font = field.font else { return }
         let text = field.currentEditor()?.string ?? field.stringValue
-        let measured = NSAttributedString(string: text.isEmpty ? " " : text, attributes: [.font: font]).size()
-        field.setFrameSize(CGSize(width: ceil(measured.width) + font.pointSize * 1.5,
-                                  height: ceil(font.ascender - font.descender + font.leading) + 4))
+        // A trailing newline isn't measured on its own, so give it something to hold the line open.
+        let measured = NSAttributedString(string: text.isEmpty || text.hasSuffix("\n") ? text + " " : text, attributes: [.font: font]).size()
+        field.setFrameSize(CGSize(width: ceil(measured.width) + font.pointSize * 1.5, height: ceil(measured.height) + 4))
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
@@ -420,6 +453,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         if selector == #selector(cancelOperation(_:)) {
             endTextEditing(commit: false)
+            return true
+        }
+        // Return finishes the text; Shift-Return (or Option-Return, natively) starts a new line.
+        if selector == #selector(insertNewline(_:)), NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+            textView.insertNewlineIgnoringFieldEditor(nil)
             return true
         }
         return false
@@ -486,6 +524,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         case ([.command], "c"), ([.control], "c"): onCommand(.copy)
         case ([.command], "s"): onCommand(.save)
         case ([.command], "w"): onCommand(.close)
+        case ([.command], "d") where textField == nil: document.duplicateSelected()
         case ([.command], "z"): undo()
         case ([.command, .shift], "z"): redo()
         default: return super.performKeyEquivalent(with: event)
@@ -507,6 +546,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             return
         case 51, 117: // Delete / Forward Delete
             document.deleteSelected()
+            return
+        case 123...126 where document.selectedID != nil && gesture == nil: // arrow keys nudge the selection
+            let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+            let (dx, dy): (CGFloat, CGFloat) = [123: (-step, 0), 124: (step, 0), 125: (0, step), 126: (0, -step)][event.keyCode]!
+            document.nudgeSelected(dx: dx, dy: dy, continuing: event.isARepeat)
             return
         default:
             break

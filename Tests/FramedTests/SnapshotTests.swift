@@ -66,6 +66,18 @@ struct SnapshotTests {
             doc.add(Annotation(kind: .pixelate(CGRect(x: 120, y: 195, width: 200, height: 40)), color: .black))
             doc.add(Annotation(kind: .text(origin: CGPoint(x: 420, y: 320), string: "Check this"), color: .systemPurple))
         }
+        try await snapshotEditor("editor-adjust", image: Self.page(width: 1600, height: 1000)) { doc in
+            doc.tool = .pixelate
+            doc.setHideStyle(.cover)
+            let cover = Annotation(kind: .cover(CGRect(x: 120, y: 195, width: 200, height: 40)), color: .black)
+            doc.add(cover)
+            doc.select(cover)
+            let wave = stride(from: 0.0, to: 300, by: 12).map { CGPoint(x: 420 + $0, y: 330 + 30 * sin($0 / 30)) }
+            doc.add(Annotation(kind: .pen(wave), color: .systemRed))
+            doc.add(Annotation(kind: .highlighter([CGPoint(x: 20, y: 98), CGPoint(x: 320, y: 98)]), color: .systemYellow))
+            doc.add(Annotation(kind: .text(origin: CGPoint(x: 420, y: 180), string: "Two lines\nof text"), color: .systemBlue))
+            doc.showsOptions = true
+        }
         try await snapshotEditor("editor-small", image: Self.page(width: 280, height: 90)) { doc in
             doc.add(Annotation(kind: .arrow(from: CGPoint(x: 20, y: 38), to: CGPoint(x: 80, y: 20)), color: .systemRed))
         }

@@ -15,12 +15,59 @@ struct EditorBehaviorTests {
         Annotation(kind: .step(center: .zero, number: n), color: .red)
     }
 
-    @Test func deletingAStepNeverYieldsDuplicateNumbers() {
+    @Test func deletingAStepRenumbersTheLaterOnes() {
         let doc = makeDocument()
         let (one, two, three) = (step(1), step(2), step(3))
         [one, two, three].forEach(doc.add)
         doc.remove(two.id)
-        #expect(doc.nextStepNumber == 4)
+        let numbers = doc.state.annotations.map { if case .step(_, let n) = $0.kind { n } else { 0 } }
+        #expect(numbers == [1, 2])
+        #expect(doc.nextStepNumber == 3)
+        doc.undo()
+        #expect(doc.nextStepNumber == 4) // deleting and renumbering is one undo step
+    }
+
+    @Test func theHighlighterKeepsItsOwnColor() {
+        let doc = makeDocument()
+        doc.setColor(.systemBlue)
+        doc.tool = .highlighter
+        #expect(doc.color == .systemYellow)
+        doc.setColor(.systemGreen)
+        doc.tool = .arrow
+        #expect(doc.color == .systemBlue)
+        doc.tool = .highlighter
+        #expect(doc.color == .systemGreen)
+    }
+
+    @Test func aHeldArrowKeyIsOneUndoStep() {
+        let doc = makeDocument()
+        let cover = Annotation(kind: .cover(CGRect(x: 10, y: 10, width: 20, height: 20)), color: .black)
+        doc.add(cover)
+        doc.select(cover)
+        for press in 0..<5 { doc.nudgeSelected(dx: 1, dy: 0, continuing: press > 0) }
+        #expect(doc.selected?.bounds.minX == 15)
+        doc.undo()
+        #expect(doc.selected?.bounds.minX == 10)
+    }
+
+    @Test func duplicatingAStepContinuesTheSequence() {
+        let doc = makeDocument()
+        doc.add(step(1))
+        doc.select(doc.state.annotations[0])
+        doc.duplicateSelected()
+        #expect(doc.state.annotations.count == 2)
+        #expect(doc.nextStepNumber == 3)
+        #expect(doc.selectedID == doc.state.annotations[1].id)
+    }
+
+    @Test func switchingHideStyleConvertsTheSelection() {
+        let doc = makeDocument()
+        let area = CGRect(x: 10, y: 10, width: 20, height: 20)
+        doc.add(Annotation(kind: .pixelate(area), color: .black))
+        doc.select(doc.state.annotations[0])
+        doc.setHideStyle(.cover)
+        guard case .cover(let covered)? = doc.selected?.kind else { Issue.record("not covered"); return }
+        #expect(covered == area)
     }
 
     @Test func leavingCropAppliesPendingAdjustmentsAndCancelDropsThem() {

@@ -24,6 +24,15 @@ struct AnnotationEditingTests {
         #expect(resized.id == rect.id)
     }
 
+    @Test func shiftSnapsArrowsAndSquaresRectangles() {
+        let arrow = Annotation(kind: .arrow(from: .zero, to: CGPoint(x: 50, y: 50)), color: .red)
+        guard case .arrow(_, let tip) = arrow.movingHandle(1, to: CGPoint(x: 80, y: 6), constrained: true).kind else { return }
+        #expect(abs(tip.y) < 0.001 && abs(tip.x - 80) < 0.001)
+        let rect = Annotation(kind: .rect(CGRect(x: 10, y: 10, width: 100, height: 60)), color: .red)
+        guard case .rect(let square) = rect.movingHandle(2, to: CGPoint(x: 60, y: 90), constrained: true).kind else { return }
+        #expect(square == CGRect(x: 10, y: 10, width: 50, height: 50))
+    }
+
     @Test func movingAnAnnotationIsOneUndoStep() throws {
         let doc = makeDocument()
         let arrow = Annotation(kind: .arrow(from: .zero, to: CGPoint(x: 50, y: 50)), color: .red)
