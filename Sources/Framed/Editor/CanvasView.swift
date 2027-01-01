@@ -38,6 +38,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private var movingRect: CGRect?
     private var lastTarget: CGRect
     private var transition: Timer?
+    private var base: (key: BaseKey, image: CGImage)?
 
     init(document: EditorDocument) {
         self.document = document
@@ -217,13 +218,38 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         let card = shownRect.applying(transform)
         ctx.clip(to: CGRect(x: 0, y: Self.insets.top - 8, width: bounds.width, height: bounds.height)) // a zoomed image stays out of the title bar
 
+        if movingRect != nil {
+            drawBase(in: ctx, card: card, transform: transform, backing: 1, quality: .low)
+        } else if let base = cachedBase(card: card, transform: transform) {
+            ctx.saveGState()
+            ctx.interpolationQuality = .none // already at the display's resolution
+            AnnotationRenderer.drawImage(base, in: bounds, ctx: ctx)
+            ctx.restoreGState()
+        }
+
+        ctx.saveGState()
+        ctx.concatenate(transform)
+        let picture = region
+        let radius = document.tool == .crop ? 0 : document.state.backdrop?.cornerRadius(of: picture, hasClearCorners: document.hasClearCorners) ?? 0
+        ctx.addPath(CGPath(roundedRect: picture, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        ctx.clip()
+        document.drawMarkup(in: ctx, shadowScale: transform.a, draft: draft, hiding: editingTextID)
+        ctx.restoreGState()
+
+        if document.tool == .crop { drawCropOverlay(card: card, in: ctx) }
+        if document.tool != .crop, let selected = document.selected { drawSelection(selected, in: ctx) }
+    }
+
+    /// The image, its backdrop and the shadow around them. `backing` is the size of a view point in
+    /// the context's base space.
+    private func drawBase(in ctx: CGContext, card: CGRect, transform: CGAffineTransform, backing: CGFloat, quality: CGInterpolationQuality) {
         // The shadow is drawn around the image only, so see-through corners (window captures) show
         // the wall behind them, as they will in the exported file.
         ctx.saveGState()
         ctx.addRect(bounds)
         ctx.addRect(card)
         ctx.clip(using: .evenOdd)
-        ctx.setShadow(offset: CGSize(width: 0, height: -24), blur: 60, color: NSColor.black.withAlphaComponent(0.55).cgColor)
+        ctx.setShadow(offset: CGSize(width: 0, height: -24 * backing), blur: 60 * backing, color: NSColor.black.withAlphaComponent(0.55).cgColor)
         ctx.setFillColor(.black)
         ctx.fill(card)
         ctx.restoreGState()
@@ -231,16 +257,41 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         ctx.saveGState()
         ctx.clip(to: card)
         ctx.concatenate(transform)
-        ctx.interpolationQuality = movingRect != nil ? .low : zoom > 3 ? .none : .high // fast while gliding; up close, the actual pixels
+        ctx.interpolationQuality = quality
         if document.tool == .crop {
-            document.drawContent(in: ctx, shadowScale: transform.a)
+            AnnotationRenderer.drawImage(document.image, in: document.imageBounds, ctx: ctx)
         } else {
-            document.drawFramed(in: ctx, shadowScale: transform.a, draft: draft, hiding: editingTextID)
+            document.drawBase(in: ctx, shadowScale: transform.a * backing)
         }
         ctx.restoreGState()
+    }
 
-        if document.tool == .crop { drawCropOverlay(card: card, in: ctx) }
-        if document.tool != .crop, let selected = document.selected { drawSelection(selected, in: ctx) }
+    /// Everything `drawBase` depends on.
+    private struct BaseKey: Equatable {
+        let size: CGSize, card: CGRect, transform: CGAffineTransform, backing: CGFloat
+        let crop: CGRect, backdrop: Backdrop?, isCropping: Bool
+    }
+
+    /// `drawBase` as a bitmap of the whole view, kept until something in it changes. Scaling down a
+    /// large capture takes far longer than a frame, which would make every drag lag.
+    private func cachedBase(card: CGRect, transform: CGAffineTransform) -> CGImage? {
+        let backing = window?.backingScaleFactor ?? 1
+        let key = BaseKey(size: bounds.size, card: card, transform: transform, backing: backing,
+                          crop: document.state.crop, backdrop: document.state.backdrop, isCropping: document.tool == .crop)
+        if let base, base.key == key { return base.image }
+
+        let width = Int((bounds.width * backing).rounded()), height = Int((bounds.height * backing).rounded())
+        let space = window?.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        guard width > 0, height > 0,
+              let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.translateBy(x: 0, y: CGFloat(height))
+        ctx.scaleBy(x: backing, y: -backing)
+        // Up close, show the actual pixels.
+        drawBase(in: ctx, card: card, transform: transform, backing: backing, quality: transform.a > 3 ? .none : .high)
+        guard let image = ctx.makeImage() else { return nil }
+        base = (key, image)
+        return image
     }
 
     private func drawCropOverlay(card: CGRect, in ctx: CGContext) {

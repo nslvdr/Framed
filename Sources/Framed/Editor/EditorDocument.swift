@@ -273,18 +273,31 @@ final class EditorDocument {
 
     // MARK: Rendering
 
-    /// Draws the picture as it will be exported, backdrop included (plus an optional in-progress
-    /// annotation, minus one being re-edited), in image-point space. Expects a flipped context with
-    /// a flipped current NSGraphicsContext; `shadowScale` is the size of an image point in it.
-    func drawFramed(in ctx: CGContext, shadowScale: CGFloat, draft: Annotation? = nil, hiding hiddenID: UUID? = nil) {
-        let content = { self.drawContent(in: ctx, shadowScale: shadowScale, draft: draft, hiding: hiddenID) }
+    // All of these draw in image-point space, in a flipped context with a flipped current
+    // NSGraphicsContext; `shadowScale` is the size of an image point in it. `draft` is an in-progress
+    // annotation to add, `hiding` one to leave out while its text is re-edited.
+
+    /// Draws the picture as it will be exported, backdrop included.
+    private func drawFramed(in ctx: CGContext, shadowScale: CGFloat) {
+        let content = { self.drawContent(in: ctx, shadowScale: shadowScale) }
         guard let backdrop = state.backdrop else { return content() }
         backdrop.draw(around: state.crop, scale: scale, shadowScale: shadowScale, hasClearCorners: hasClearCorners, in: ctx, content: content)
     }
 
     /// The image and markup alone.
-    func drawContent(in ctx: CGContext, shadowScale: CGFloat, draft: Annotation? = nil, hiding hiddenID: UUID? = nil) {
+    private func drawContent(in ctx: CGContext, shadowScale: CGFloat) {
         AnnotationRenderer.drawImage(image, in: imageBounds, ctx: ctx)
+        drawMarkup(in: ctx, shadowScale: shadowScale)
+    }
+
+    /// Everything that stays put while annotating: the image on its backdrop, without markup.
+    func drawBase(in ctx: CGContext, shadowScale: CGFloat) {
+        let picture = { AnnotationRenderer.drawImage(self.image, in: self.imageBounds, ctx: ctx) }
+        guard let backdrop = state.backdrop else { return picture() }
+        backdrop.draw(around: state.crop, scale: scale, shadowScale: shadowScale, hasClearCorners: hasClearCorners, in: ctx, content: picture)
+    }
+
+    func drawMarkup(in ctx: CGContext, shadowScale: CGFloat, draft: Annotation? = nil, hiding hiddenID: UUID? = nil) {
         for annotation in state.annotations + [draft].compactMap({ $0 }) where annotation.id != hiddenID {
             AnnotationRenderer.draw(annotation, in: ctx, pixelated: pixelated, imageBounds: imageBounds, shadowScale: shadowScale)
         }

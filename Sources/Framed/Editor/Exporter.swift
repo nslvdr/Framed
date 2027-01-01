@@ -16,9 +16,13 @@ enum Exporter {
 
     /// PNG data tagged with the point size so Retina captures keep their 144 DPI.
     static func pngData(_ image: CGImage, scale: CGFloat) -> Data? {
+        bitmap(image, scale: scale).representation(using: .png, properties: [:])
+    }
+
+    private static func bitmap(_ image: CGImage, scale: CGFloat) -> NSBitmapImageRep {
         let rep = NSBitmapImageRep(cgImage: image)
         rep.size = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
-        return rep.representation(using: .png, properties: [:])
+        return rep
     }
 
     /// Puts the capture on the clipboard and keeps a copy for "Recent", returning where (nil if it
@@ -26,7 +30,7 @@ enum Exporter {
     @discardableResult
     static func copy(_ image: CGImage, scale: CGFloat, date: Date = .now) -> URL? {
         guard let png = pngData(image, scale: scale) else { return nil }
-        putOnPasteboard(png)
+        putOnPasteboard(png, tiff: bitmap(image, scale: scale).tiffRepresentation)
         try? FileManager.default.createDirectory(at: copiedFolder, withIntermediateDirectories: true)
         let url = uniqueURL(in: copiedFolder, fileName: fileName(for: date)) { FileManager.default.fileExists(atPath: $0.path) }
         try? png.write(to: url, options: .atomic)
@@ -58,14 +62,14 @@ enum Exporter {
     /// Copies an existing PNG (a recent capture) to the clipboard again.
     static func copyFile(_ url: URL) {
         guard let png = try? Data(contentsOf: url) else { return }
-        putOnPasteboard(png)
+        putOnPasteboard(png, tiff: NSImage(data: png)?.tiffRepresentation)
     }
 
-    private static func putOnPasteboard(_ png: Data) {
+    private static func putOnPasteboard(_ png: Data, tiff: Data?) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setData(png, forType: .png)
-        if let tiff = NSImage(data: png)?.tiffRepresentation { pasteboard.setData(tiff, forType: .tiff) }
+        if let tiff { pasteboard.setData(tiff, forType: .tiff) }
     }
 
     @discardableResult

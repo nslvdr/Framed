@@ -47,6 +47,11 @@ struct Backdrop: Equatable, Codable {
         return picture.insetBy(dx: -aligned, dy: -aligned)
     }
 
+    /// How much the picture's corners are rounded.
+    func cornerRadius(of picture: CGRect, hasClearCorners: Bool) -> CGFloat {
+        isHung || hasClearCorners ? 0 : frameWidth(picture)
+    }
+
     // MARK: Drawing (y-down context, see AnnotationRenderer)
 
     /// Draws the wall and the frame, then `content` clipped to the picture. `shadowScale` is the
@@ -91,7 +96,7 @@ struct Backdrop: Equatable, Codable {
             content()
             ctx.endTransparencyLayer()
         } else {
-            let radius = frame
+            let radius = cornerRadius(of: picture, hasClearCorners: false)
             ctx.saveGState()
             shadow(1.6, 5, 0.5)
             fill(picture, radius: radius, .black)
