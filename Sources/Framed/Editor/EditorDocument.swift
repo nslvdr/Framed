@@ -78,6 +78,9 @@ final class EditorDocument {
     /// The variant in effect: the selected annotation's, or what the tool draws next.
     var variant: Variant? { selected.map(\.kind.variant) ?? variants[tool] }
 
+    /// The dock icon for `tool`: what it will draw.
+    func symbol(for tool: Tool) -> String { variants[tool]?.symbol ?? tool.symbol }
+
     /// The choices to offer along with `variant`.
     var variantOptions: [Variant] { variant.map { current in Variant.allCases.filter { $0.tool == current.tool } } ?? [] }
 

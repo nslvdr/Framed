@@ -60,7 +60,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             EditableCopy.keep(editorDocument, for: url)
             MenuBarController.shared.flashConfirmation()
         case .save:
-            guard let image = editorDocument.render() else { return }
+            guard let image = editorDocument.render() else { return report(CocoaError(.fileWriteUnknown)) }
             do {
                 EditableCopy.keep(editorDocument, for: try Exporter.save(image, scale: editorDocument.scale))
                 MenuBarController.shared.flashConfirmation()
@@ -70,7 +70,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             }
         case .pin:
             guard let image = editorDocument.render() else { return }
-            PinnedCapture.pin(image, scale: editorDocument.scale, on: window?.screen)
+            // The pin holds on to the document, so editing it again picks up where this left off.
+            PinnedCapture.pin(image, scale: editorDocument.scale, on: window?.screen) { [editorDocument] in
+                CaptureCoordinator.shared.openEditor(editorDocument)
+            }
         case .copyText:
             guard let image = editorDocument.render(framed: false), let screen = window?.screen ?? NSScreen.main else { return }
             Task {
@@ -225,7 +228,7 @@ private struct Dock: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(Tool.allCases) { tool in
-                DockButton(symbol: tool.symbol, isOn: document.tool == tool, help: "\(tool.title)  \(String(tool.key).uppercased())") {
+                DockButton(symbol: document.symbol(for: tool), isOn: document.tool == tool, help: "\(tool.title)  \(String(tool.key).uppercased())") {
                     if document.tool == tool {
                         document.showsOptions.toggle()
                     } else {

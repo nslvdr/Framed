@@ -9,10 +9,12 @@ final class PinnedCapture: NSPanel {
     private let image: CGImage
     private let scale: CGFloat
     private let naturalSize: CGSize
+    private let onEdit: () -> Void
 
-    /// Pins `image` where it sits on `screen`'s center, each new one nudged from the last.
-    static func pin(_ image: CGImage, scale: CGFloat, on screen: NSScreen?) {
-        let panel = PinnedCapture(image: image, scale: scale)
+    /// Pins `image` to the center of `screen`, each new one nudged from the last. `onEdit` opens
+    /// what it was made from in the editor.
+    static func pin(_ image: CGImage, scale: CGFloat, on screen: NSScreen?, onEdit: @escaping () -> Void) {
+        let panel = PinnedCapture(image: image, scale: scale, onEdit: onEdit)
         let visible = (screen ?? NSScreen.main ?? NSScreen.screens[0]).visibleFrame
         let fit = min(1, visible.width * 0.5 / panel.naturalSize.width, visible.height * 0.5 / panel.naturalSize.height)
         let size = CGSize(width: panel.naturalSize.width * fit, height: panel.naturalSize.height * fit)
@@ -22,7 +24,8 @@ final class PinnedCapture: NSPanel {
         panel.orderFrontRegardless()
     }
 
-    private init(image: CGImage, scale: CGFloat) {
+    private init(image: CGImage, scale: CGFloat, onEdit: @escaping () -> Void) {
+        self.onEdit = onEdit
         self.image = image
         self.scale = scale
         naturalSize = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
@@ -31,7 +34,6 @@ final class PinnedCapture: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
-        isMovableByWindowBackground = true
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         canHide = false // Framed hides itself when its last editor closes
@@ -54,7 +56,7 @@ final class PinnedCapture: NSPanel {
 
     @objc fileprivate func edit() {
         unpin()
-        CaptureCoordinator.shared.openEditor(image: image, scale: scale)
+        onEdit()
     }
 
     /// Resizes around the mouse, between a thumbnail and twice the real size.
@@ -86,11 +88,11 @@ private final class PinnedView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var mouseDownCanMoveWindow: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    override func mouseUp(with event: NSEvent) {
-        if event.clickCount == 2 { panel?.unpin() }
+    override func mouseDown(with event: NSEvent) {
+        // Started by hand: a window that moves by its background keeps double-clicks to itself.
+        if event.clickCount == 2 { panel?.unpin() } else { panel?.performDrag(with: event) }
     }
 
     override func scrollWheel(with event: NSEvent) {

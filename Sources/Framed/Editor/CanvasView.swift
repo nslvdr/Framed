@@ -43,6 +43,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     init(document: EditorDocument) {
         self.document = document
         lastTarget = document.outerRect
+        document.zoomPercent = nil // a document reopened from a pin starts out fitted again
         super.init(frame: .zero)
         observeDocument()
     }

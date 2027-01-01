@@ -235,9 +235,9 @@ final class CaptureCoordinator {
 
     // MARK: Editor
 
-    func openEditor(image: CGImage, scale: CGFloat) { openEditor(EditorDocument(image: image, scale: scale)) }
+    private func openEditor(image: CGImage, scale: CGFloat) { openEditor(EditorDocument(image: image, scale: scale)) }
 
-    private func openEditor(_ document: EditorDocument) {
+    func openEditor(_ document: EditorDocument) {
         // While editors are open Framed shows in the Dock and ⌘Tab, so a window that slips
         // behind another app can always be brought back.
         NSApp.setActivationPolicy(.regular)
@@ -262,7 +262,10 @@ final class CaptureCoordinator {
 
     /// Floats a saved capture above other windows.
     func pinFile(_ url: URL) {
-        withFile(url) { PinnedCapture.pin($0, scale: $1, on: NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }) }
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+        withFile(url) { image, scale in
+            PinnedCapture.pin(image, scale: scale, on: screen) { CaptureCoordinator.shared.openFile(url) }
+        }
     }
 
     private func withFile(_ url: URL, _ use: (CGImage, CGFloat) -> Void) {
