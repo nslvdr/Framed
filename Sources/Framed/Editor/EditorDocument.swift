@@ -198,16 +198,21 @@ final class EditorDocument {
         guard let selected else { return }
         let moved = selected.offsetBy(dx: dx, dy: dy)
         // Stops at the edge, where it could no longer be seen or grabbed.
-        guard moved.bounds.intersects(state.crop) || !selected.bounds.intersects(state.crop) else { return }
+        guard isVisible(moved) || !isVisible(selected) else { return }
         if !continuing { beginLiveEdit() }
         replaceLive(moved)
+    }
+
+    private func isVisible(_ annotation: Annotation) -> Bool {
+        let shown = annotation.bounds.intersection(state.crop)
+        return shown.width >= 1 && shown.height >= 1
     }
 
     /// Adds a copy of the selected annotation, `offset` away from it, and selects that. A step gets the next number.
     func duplicateSelected(offset: CGFloat = 14) {
         guard let selected else { return }
         var moved = selected.offsetBy(dx: offset, dy: offset)
-        if !moved.bounds.intersects(state.crop) { moved = selected.offsetBy(dx: -offset, dy: -offset) } // at the bottom-right corner
+        if !isVisible(moved) { moved = selected.offsetBy(dx: -offset, dy: -offset) } // at the bottom-right corner
         var copy = Annotation(kind: moved.kind, color: selected.color, size: selected.size)
         if case .step(let center, _) = copy.kind { copy.kind = .step(center: center, number: nextStepNumber) }
         add(copy)
