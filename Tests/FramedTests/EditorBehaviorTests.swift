@@ -39,6 +39,21 @@ struct EditorBehaviorTests {
         #expect(doc.color == .systemGreen)
     }
 
+    @Test func selectingAHighlightDoesNotTurnTheNextArrowYellow() {
+        let doc = makeDocument()
+        let highlight = Annotation(kind: .highlighter([.zero, CGPoint(x: 50, y: 0)]), color: .systemYellow)
+        doc.add(highlight)
+        doc.tool = .select
+        doc.select(highlight)
+        #expect(doc.shownColor == .systemYellow)
+        doc.setColor(.systemGreen)
+        #expect(doc.selected?.color == .systemGreen)
+        doc.tool = .arrow
+        #expect(doc.color == .systemRed)
+        doc.tool = .highlighter
+        #expect(doc.color == .systemGreen)
+    }
+
     @Test func aHeldArrowKeyIsOneUndoStep() {
         let doc = makeDocument()
         let cover = Annotation(kind: .cover(CGRect(x: 10, y: 10, width: 20, height: 20)), color: .black)

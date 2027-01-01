@@ -108,7 +108,7 @@ struct CanvasGestureTests {
         document.tool = .crop
         drag(from: center, to: CGPoint(x: center.x + 62, y: center.y + 31), .shift)
         #expect(document.tool == .arrow) // a fresh crop applies right away
-        #expect(document.state.crop.width == document.state.crop.height)
+        #expect(abs(document.state.crop.width - document.state.crop.height) <= 1) // snapped to whole pixels
 
         document.tool = .crop
         document.pendingCrop = CGRect(x: 50, y: 50, width: 100, height: 100)

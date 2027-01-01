@@ -242,7 +242,7 @@ private struct Dock: View {
 
             Button { document.showsOptions.toggle() } label: {
                 Circle()
-                    .fill(Color(nsColor: document.color))
+                    .fill(Color(nsColor: document.shownColor))
                     .frame(width: 20, height: 20)
                     .padding(2.5)
                     .overlay(Circle().strokeBorder(Color.ink, lineWidth: 1.5))
@@ -318,7 +318,7 @@ private struct OptionsPopover: View {
         HStack(spacing: 14) {
             HStack(spacing: 7) {
                 ForEach(Array(zip(Annotation.palette, Annotation.paletteNames)), id: \.1) { color, name in
-                    let isOn = document.color == color
+                    let isOn = document.shownColor == color
                     Button { document.setColor(color) } label: {
                         Circle()
                             .fill(Color(nsColor: color))

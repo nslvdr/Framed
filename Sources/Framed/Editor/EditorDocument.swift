@@ -162,13 +162,22 @@ final class EditorDocument {
     func adoptStyle(of annotation: Annotation) {
         if let variant = annotation.kind.variant { variants[variant.tool] = variant }
         guard annotation.kind.isStyled else { return }
-        color = annotation.color
+        remember(annotation.color, for: annotation)
         size = annotation.size
+    }
+
+    /// The color to show as chosen: the selected annotation's, or what the tool draws with.
+    var shownColor: NSColor { selected.flatMap { $0.kind.isStyled ? $0.color : nil } ?? color }
+
+    /// Keeps a color for the next annotation like `annotation`. A highlight's isn't for arrows, and the other way around.
+    private func remember(_ color: NSColor, for annotation: Annotation?) {
+        let isHighlight = annotation.map { if case .highlighter = $0.kind { true } else { false } } ?? (tool == .highlighter)
+        if isHighlight == (tool == .highlighter) { self.color = color } else { otherColor = color }
     }
 
     /// Sets the drawing color, and recolors the selected annotation if any.
     func setColor(_ color: NSColor) {
-        self.color = color
+        remember(color, for: selected)
         if selected?.color != color { updateSelected { $0.color = color } }
     }
 
