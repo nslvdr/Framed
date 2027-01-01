@@ -7,12 +7,14 @@ enum HotKeys {
     private static var refs: [EventHotKeyRef] = []
     private static var handlerInstalled = false
 
-    /// ⇧⌘4 area, ⇧⌘3 fullscreen. The matching macOS screenshot shortcuts must be turned off
+    /// ⇧⌘4 area, ⇧⌘3 fullscreen; with ⌃ they copy straight to the clipboard. The matching macOS screenshot shortcuts must be turned off
     /// in System Settings, otherwise the system handles these keys first.
     static func registerDefaults() {
         let mods = cmdKey | shiftKey
         register(keyCode: kVK_ANSI_4, modifiers: mods) { CaptureCoordinator.shared.captureInteractive(after: dismissOnboarding()) }
         register(keyCode: kVK_ANSI_3, modifiers: mods) { CaptureCoordinator.shared.captureFullscreen(after: dismissOnboarding()) }
+        register(keyCode: kVK_ANSI_4, modifiers: mods | controlKey) { CaptureCoordinator.shared.captureInteractive(after: dismissOnboarding(), to: .clipboard) }
+        register(keyCode: kVK_ANSI_3, modifiers: mods | controlKey) { CaptureCoordinator.shared.captureFullscreen(after: dismissOnboarding(), to: .clipboard) }
     }
 
     /// Closes a finished onboarding window, returning how long to wait so it's gone from the capture.

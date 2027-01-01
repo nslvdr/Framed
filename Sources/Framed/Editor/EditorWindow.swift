@@ -52,8 +52,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         editorDocument.finishCrop() // export what's on screen, including pending crop adjustments
         switch command {
         case .copy:
-            guard let image = editorDocument.render() else { return }
-            Exporter.copy(image, scale: editorDocument.scale)
+            // Never close on a failed copy: the annotations would be gone with nothing on the clipboard.
+            guard let image = editorDocument.render(), Exporter.copy(image, scale: editorDocument.scale) != nil else {
+                NSAlert(error: CocoaError(.fileWriteUnknown)).beginSheetModal(for: window!)
+                return
+            }
             MenuBarController.shared.flashConfirmation()
         case .save:
             guard let image = editorDocument.render() else { return }

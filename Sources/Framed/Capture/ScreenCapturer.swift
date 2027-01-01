@@ -12,6 +12,7 @@ struct FrozenDisplay {
 struct WindowTarget {
     let id: CGWindowID
     var frame: CGRect
+    var appName: String?
 }
 
 enum CaptureError: LocalizedError {
@@ -54,7 +55,8 @@ enum ScreenCapturer {
                   let rect = CGRect(dictionaryRepresentation: bounds),
                   rect.width > 20, rect.height > 20
             else { return nil }
-            return WindowTarget(id: id, frame: Geometry.flipped(rect, primaryHeight: primaryHeight))
+            return WindowTarget(id: id, frame: Geometry.flipped(rect, primaryHeight: primaryHeight),
+                                appName: window[kCGWindowOwnerName as String] as? String)
         }
     }
 

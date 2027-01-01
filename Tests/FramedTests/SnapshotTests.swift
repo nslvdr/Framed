@@ -71,6 +71,45 @@ struct SnapshotTests {
         }
     }
 
+    /// The overlay is transparent, so it's composited over the page it would be covering.
+    private func snapshotOverlay(_ name: String, windowMode: Bool = false, _ interact: (OverlayView, NSWindow) -> Void) throws {
+        let frame = CGRect(x: 0, y: 0, width: 900, height: 560)
+        let image = Self.page(width: 1800, height: 1120)
+        let overlay = OverlayView(frame: frame, frozen: image, windows: [
+            WindowTarget(id: 1, frame: CGRect(x: 180, y: 120, width: 420, height: 300), appName: "Safari"),
+        ])
+        overlay.windowMode = windowMode
+        let root = NSImageView(frame: frame)
+        root.image = NSImage(cgImage: image, size: frame.size)
+        root.addSubview(overlay)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = root
+        interact(overlay, window)
+        try write(root, name)
+    }
+
+    private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, in window: NSWindow) -> NSEvent {
+        NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: y), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+
+    @Test func overlay() throws {
+        try snapshotOverlay("overlay-area") { overlay, window in
+            overlay.mouseDown(with: mouse(.leftMouseDown, 120, 430, in: window))
+            overlay.mouseDragged(with: mouse(.leftMouseDragged, 520, 180, in: window))
+        }
+        try snapshotOverlay("overlay-window", windowMode: true) { overlay, window in
+            overlay.mouseMoved(with: mouse(.mouseMoved, 300, 200, in: window))
+        }
+    }
+
+    @Test func toast() throws {
+        let host = NSHostingView(rootView: CaptureToastView(image: Self.page(width: 1000, height: 640), url: folder).background(Color.gray))
+        host.frame.size = host.fittingSize
+        try write(host, "toast")
+    }
+
     @Test func onboarding() async throws {
         let host = NSHostingView(rootView: OnboardingView(model: OnboardingModel()))
         host.frame.size = host.fittingSize

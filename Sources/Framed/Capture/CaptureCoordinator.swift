@@ -22,7 +22,14 @@ enum CaptureMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// Runs the capture flow: freeze displays → overlay selection → open the annotation editor.
+/// Where a finished capture goes.
+enum CaptureDestination {
+    case editor
+    /// Straight to the clipboard, skipping the editor: ⌃ with a capture shortcut, as on macOS.
+    case clipboard
+}
+
+/// Runs the capture flow: freeze displays → overlay selection → open the annotation editor (or copy).
 @MainActor
 final class CaptureCoordinator {
     static let shared = CaptureCoordinator()
@@ -32,6 +39,7 @@ final class CaptureCoordinator {
     /// True from the trigger until the editor opens (or the capture is cancelled), so a second
     /// hotkey press during the async freeze can't start a parallel capture.
     private var isCapturing = false
+    private var destination = CaptureDestination.editor
 
     /// Delay for captures started from the menu bar menu, so its fade-out isn't captured.
     static let menuDismissDelay: Duration = .milliseconds(250)
@@ -52,9 +60,10 @@ final class CaptureCoordinator {
     }
 
     /// `windowMode` starts the overlay picking whole windows (Space still toggles it).
-    func captureInteractive(after delay: Duration = .zero, windowMode: Bool = false) {
+    func captureInteractive(after delay: Duration = .zero, windowMode: Bool = false, to destination: CaptureDestination = .editor) {
         guard !isCapturing, ensurePermission() else { return }
         isCapturing = true
+        self.destination = destination
         Task {
             do {
                 try await Task.sleep(for: delay)
@@ -68,9 +77,10 @@ final class CaptureCoordinator {
         }
     }
 
-    func captureFullscreen(after delay: Duration = .zero) {
+    func captureFullscreen(after delay: Duration = .zero, to destination: CaptureDestination = .editor) {
         guard !isCapturing, ensurePermission() else { return }
         isCapturing = true
+        self.destination = destination
         Task {
             defer { isCapturing = false }
             do {
@@ -79,16 +89,33 @@ final class CaptureCoordinator {
                 let mouse = NSEvent.mouseLocation
                 guard let display = displays.first(where: { $0.screen.frame.contains(mouse) }) ?? displays.first else { return }
                 lastMode = .screen
-                openEditor(image: display.image, scale: display.scale)
+                deliver(display.image, scale: display.scale, from: display.screen)
             } catch {
                 presentError(error)
             }
         }
     }
 
+    /// Hands a finished capture to the editor or the clipboard.
+    private func deliver(_ image: CGImage, scale: CGFloat, from screen: NSScreen) {
+        switch destination {
+        case .editor:
+            openEditor(image: image, scale: scale)
+        case .clipboard:
+            guard let url = Exporter.copy(image, scale: scale) else { return presentError(CocoaError(.fileWriteUnknown)) }
+            MenuBarController.shared.flashConfirmation()
+            CaptureToast.shared.show(image, url: url, on: screen)
+        }
+    }
+
     // MARK: Overlay
 
     private func showOverlays(displays: [FrozenDisplay], windows: [WindowTarget], windowMode: Bool) {
+        // Nothing to select on (e.g. a display vanished meanwhile): end here, or no capture could start again.
+        guard !displays.isEmpty else {
+            isCapturing = false
+            return
+        }
         for display in displays {
             let screenFrame = display.screen.frame
             let localWindows = windows.compactMap { window -> WindowTarget? in
@@ -120,6 +147,14 @@ final class CaptureCoordinator {
         views.forEach { $0.windowMode = enabled }
     }
 
+    /// Gives up on a selection when displays are connected, removed or rearranged under the overlay.
+    func cancelSelection() {
+        guard !overlays.isEmpty else { return }
+        overlays.forEach { $0.orderOut(nil) }
+        overlays.removeAll()
+        isCapturing = false
+    }
+
     private func finish(_ outcome: OverlayView.Outcome?, display: FrozenDisplay) {
         overlays.forEach { $0.orderOut(nil) }
         overlays.removeAll()
@@ -127,6 +162,8 @@ final class CaptureCoordinator {
             isCapturing = false
             return
         }
+        // ⌃ held while finishing the selection also copies, like the system tool.
+        if NSEvent.modifierFlags.contains(.control) { destination = .clipboard }
 
         switch outcome {
         case .area(let rect):
@@ -139,7 +176,7 @@ final class CaptureCoordinator {
                 defer { isCapturing = false }
                 do {
                     let capture = try await ScreenCapturer.captureWindow(window.id)
-                    openEditor(image: capture.image, scale: capture.scale)
+                    deliver(capture.image, scale: capture.scale, from: display.screen)
                 } catch {
                     // Fall back to the visible part of the window from the frozen frame.
                     openCropped(display: display, rect: window.frame)
@@ -152,7 +189,7 @@ final class CaptureCoordinator {
         let imageSize = CGSize(width: display.image.width, height: display.image.height)
         let pixels = Geometry.pixelRect(forViewRect: rect, viewSize: display.screen.frame.size, imageSize: imageSize)
         guard let cropped = display.image.cropping(to: pixels) else { return }
-        openEditor(image: cropped, scale: display.scale)
+        deliver(cropped, scale: display.scale, from: display.screen)
     }
 
     // MARK: Editor

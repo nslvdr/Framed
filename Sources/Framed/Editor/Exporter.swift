@@ -21,14 +21,17 @@ enum Exporter {
         return rep.representation(using: .png, properties: [:])
     }
 
-    /// Puts the capture on the clipboard and remembers it for "Recent".
-    static func copy(_ image: CGImage, scale: CGFloat, date: Date = .now) {
-        guard let png = pngData(image, scale: scale) else { return }
+    /// Puts the capture on the clipboard and keeps a copy for "Recent", returning where (nil if it
+    /// couldn't be encoded, in which case nothing was copied).
+    @discardableResult
+    static func copy(_ image: CGImage, scale: CGFloat, date: Date = .now) -> URL? {
+        guard let png = pngData(image, scale: scale) else { return nil }
         putOnPasteboard(png)
         try? FileManager.default.createDirectory(at: copiedFolder, withIntermediateDirectories: true)
         let url = uniqueURL(in: copiedFolder, fileName: fileName(for: date)) { FileManager.default.fileExists(atPath: $0.path) }
         try? png.write(to: url, options: .atomic)
         prune(copiedFolder, keeping: copiedLimit)
+        return url
     }
 
     /// Copies an existing PNG (a recent capture) to the clipboard again.
