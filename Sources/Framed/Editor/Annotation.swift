@@ -58,7 +58,7 @@ enum Tool: String, CaseIterable, Identifiable {
 
 /// What a tool draws, for the tools that can draw more than one thing.
 enum Variant: CaseIterable, Identifiable {
-    case arrow, line, rectangle, ellipse, pixelate, cover
+    case arrow, line, rectangle, ellipse, spotlight, plain, label, pixelate, cover
 
     var id: Self { self }
     var title: String {
@@ -67,6 +67,9 @@ enum Variant: CaseIterable, Identifiable {
         case .line: "Line"
         case .rectangle: "Rectangle"
         case .ellipse: "Ellipse"
+        case .spotlight: "Spotlight"
+        case .plain: "Plain text"
+        case .label: "Label"
         case .pixelate: "Pixelate"
         case .cover: "Cover"
         }
@@ -77,6 +80,9 @@ enum Variant: CaseIterable, Identifiable {
         case .line: "line.diagonal"
         case .rectangle: "rectangle"
         case .ellipse: "circle"
+        case .spotlight: "light.max"
+        case .plain: "textformat"
+        case .label: "character.textbox"
         case .pixelate: "checkerboard.rectangle"
         case .cover: "rectangle.fill"
         }
@@ -84,7 +90,8 @@ enum Variant: CaseIterable, Identifiable {
     var tool: Tool {
         switch self {
         case .arrow, .line: .arrow
-        case .rectangle, .ellipse: .rect
+        case .rectangle, .ellipse, .spotlight: .rect
+        case .plain, .label: .text
         case .pixelate, .cover: .pixelate
         }
     }
@@ -100,7 +107,10 @@ extension Annotation.Kind {
         case .ellipse: .ellipse
         case .pixelate: .pixelate
         case .cover: .cover
-        case .pen, .highlighter, .step, .text: nil
+        case .spotlight: .spotlight
+        case .text: .plain
+        case .label: .label
+        case .pen, .highlighter, .step: nil
         }
     }
 
@@ -109,8 +119,11 @@ extension Annotation.Kind {
         switch (self, variant) {
         case (.line(let a, let b), .arrow): .arrow(from: a, to: b)
         case (.arrow(let a, let b), .line): .line(from: a, to: b)
-        case (.ellipse(let r), .rectangle): .rect(r)
-        case (.rect(let r), .ellipse): .ellipse(r)
+        case (.ellipse(let r), .rectangle), (.spotlight(let r), .rectangle): .rect(r)
+        case (.rect(let r), .ellipse), (.spotlight(let r), .ellipse): .ellipse(r)
+        case (.rect(let r), .spotlight), (.ellipse(let r), .spotlight): .spotlight(r)
+        case (.text(let p, let s), .label): .label(origin: p, string: s)
+        case (.label(let p, let s), .plain): .text(origin: p, string: s)
         case (.cover(let r), .pixelate): .pixelate(r)
         case (.pixelate(let r), .cover): .cover(r)
         default: self
@@ -140,12 +153,24 @@ struct Annotation: Identifiable {
         case cover(CGRect)
         case step(center: CGPoint, number: Int)
         case text(origin: CGPoint, string: String)
+        /// Text on a block of its color, readable over anything.
+        case label(origin: CGPoint, string: String)
+        /// Stays bright while the rest of the picture is dimmed.
+        case spotlight(CGRect)
 
         /// Whether color and size mean anything for this kind.
         var isStyled: Bool {
             switch self {
-            case .pixelate, .cover: false
+            case .pixelate, .cover, .spotlight: false
             default: true
+            }
+        }
+
+        /// What a text or label says, and where.
+        var text: (origin: CGPoint, string: String)? {
+            switch self {
+            case .text(let origin, let string), .label(let origin, let string): (origin, string)
+            default: nil
             }
         }
     }
@@ -188,10 +213,10 @@ struct Annotation: Identifiable {
     var isMeaningful: Bool {
         switch kind {
         case .arrow(let a, let b), .line(let a, let b): hypot(b.x - a.x, b.y - a.y) >= 6
-        case .rect(let r), .ellipse(let r), .pixelate(let r), .cover(let r): r.width >= 3 && r.height >= 3
+        case .rect(let r), .ellipse(let r), .pixelate(let r), .cover(let r), .spotlight(let r): r.width >= 3 && r.height >= 3
         case .pen(let pts), .highlighter(let pts): pts.count >= 2
         case .step: true
-        case .text(_, let s): !s.isEmpty
+        case .text(_, let s), .label(_, let s): !s.isEmpty
         }
     }
 
@@ -203,12 +228,18 @@ struct Annotation: Identifiable {
         case .arrow(let a, let b): CGRect(corners: a, b).insetBy(dx: -lineWidth, dy: -lineWidth)
         case .line(let a, let b): CGRect(corners: a, b).insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
         case .rect(let r), .ellipse(let r): r.insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
-        case .pixelate(let r), .cover(let r): r
+        case .pixelate(let r), .cover(let r), .spotlight(let r): r
         case .pen(let pts), .highlighter(let pts): Self.boundingBox(pts).insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
         case .step(let c, _): CGRect(x: c.x - stepRadius, y: c.y - stepRadius, width: stepRadius * 2, height: stepRadius * 2)
         case .text(let origin, let string): CGRect(origin: origin, size: NSAttributedString(string: string, attributes: textAttributes).size())
+        case .label(let origin, let string):
+            CGRect(origin: origin, size: NSAttributedString(string: string, attributes: textAttributes).size())
+                .insetBy(dx: -labelPadding.width, dy: -labelPadding.height)
         }
     }
+
+    /// The room a label's block leaves around its text.
+    private var labelPadding: CGSize { CGSize(width: 10 * size.factor, height: 4 * size.factor) }
 
     /// Whether `p` touches the annotation. Rectangles are hit on their outline only,
     /// so markup inside them stays clickable.
@@ -218,7 +249,7 @@ struct Annotation: Identifiable {
             return Self.distance(p, toSegment: a, b) <= lineWidth + tolerance
         case .line(let a, let b):
             return Self.distance(p, toSegment: a, b) <= lineWidth / 2 + tolerance
-        case .rect(let r):
+        case .rect(let r), .spotlight(let r):
             let outer = r.insetBy(dx: -(lineWidth / 2 + tolerance), dy: -(lineWidth / 2 + tolerance))
             let inner = r.insetBy(dx: lineWidth / 2 + tolerance, dy: lineWidth / 2 + tolerance)
             return outer.contains(p) && (inner.isNull || !inner.contains(p))
@@ -232,7 +263,7 @@ struct Annotation: Identifiable {
             return isInside(r.insetBy(dx: -reach, dy: -reach)) && !isInside(r.insetBy(dx: reach, dy: reach))
         case .pen(let pts), .highlighter(let pts):
             return zip(pts, pts.dropFirst()).contains { Self.distance(p, toSegment: $0, $1) <= lineWidth / 2 + tolerance }
-        case .pixelate, .cover, .step, .text:
+        case .pixelate, .cover, .step, .text, .label:
             return bounds.insetBy(dx: -tolerance, dy: -tolerance).contains(p)
         }
     }
@@ -251,6 +282,8 @@ struct Annotation: Identifiable {
         case .highlighter(let pts): .highlighter(pts.map(move))
         case .step(let c, let n): .step(center: move(c), number: n)
         case .text(let o, let s): .text(origin: move(o), string: s)
+        case .label(let o, let s): .label(origin: move(o), string: s)
+        case .spotlight(let r): .spotlight(r.offsetBy(dx: dx, dy: dy))
         }
         return copy
     }
@@ -259,7 +292,7 @@ struct Annotation: Identifiable {
     var handles: [CGPoint] {
         switch kind {
         case .arrow(let a, let b), .line(let a, let b): [a, b]
-        case .rect(let r), .ellipse(let r), .pixelate(let r), .cover(let r):
+        case .rect(let r), .ellipse(let r), .pixelate(let r), .cover(let r), .spotlight(let r):
             [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
         default: []
         }
@@ -282,6 +315,7 @@ struct Annotation: Identifiable {
         case .ellipse: copy.kind = .ellipse(box())
         case .pixelate: copy.kind = .pixelate(box())
         case .cover: copy.kind = .cover(box())
+        case .spotlight: copy.kind = .spotlight(box())
         default: break
         }
         return copy
@@ -406,7 +440,39 @@ enum AnnotationRenderer {
 
         case .text(let origin, let string):
             NSAttributedString(string: string, attributes: annotation.textAttributes(shadowScale: shadowScale)).draw(at: origin)
+
+        case .label(let origin, let string):
+            let block = annotation.bounds, radius = min(7 * annotation.size.factor, block.height / 2)
+            ctx.setShadow(offset: CGSize(width: 0, height: -shadowScale), blur: 3 * shadowScale, color: softShadow)
+            ctx.addPath(CGPath(roundedRect: block, cornerWidth: radius, cornerHeight: radius, transform: nil))
+            ctx.setFillColor(color)
+            ctx.fillPath()
+            ctx.setShadow(offset: .zero, blur: 0, color: nil)
+            NSAttributedString(string: string, attributes: [.font: Annotation.font(for: annotation.size),
+                                                            .foregroundColor: contrastingTextColor(for: annotation.color)]).draw(at: origin)
+
+        case .spotlight:
+            break // drawn for all of them together, by `dim`
         }
+    }
+
+    /// Darkens `area`, except under the spotlights.
+    static func dim(_ area: CGRect, around spotlights: [CGRect], in ctx: CGContext) {
+        ctx.saveGState()
+        ctx.clip(to: area)
+        ctx.setBlendMode(.sourceAtop) // see-through corners of window captures stay clear
+        ctx.beginTransparencyLayer(in: area, auxiliaryInfo: nil)
+        ctx.setBlendMode(.normal)
+        ctx.setFillColor(NSColor.black.withAlphaComponent(0.55).cgColor)
+        ctx.fill(area)
+        ctx.setBlendMode(.clear)
+        for spotlight in spotlights {
+            let radius = min(6, spotlight.width / 2, spotlight.height / 2)
+            ctx.addPath(CGPath(roundedRect: spotlight, cornerWidth: radius, cornerHeight: radius, transform: nil))
+            ctx.fillPath()
+        }
+        ctx.endTransparencyLayer()
+        ctx.restoreGState()
     }
 
     /// Filled, tapered arrow whose tip lands exactly on `to`.
@@ -461,7 +527,7 @@ enum AnnotationRenderer {
         return path
     }
 
-    private static func contrastingTextColor(for color: NSColor) -> NSColor {
+    static func contrastingTextColor(for color: NSColor) -> NSColor {
         isLight(color) ? .black : .white
     }
 

@@ -112,6 +112,15 @@ struct SnapshotTests {
             doc.add(Annotation(kind: .arrow(from: CGPoint(x: 420, y: 300), to: CGPoint(x: 700, y: 40)), color: .systemRed))
             doc.showsBackdrop = true
         }
+        try await snapshotEditor("editor-spotlight", image: Self.page(width: 1600, height: 1000)) { doc in
+            doc.tool = .rect
+            doc.setVariant(.spotlight)
+            doc.add(Annotation(kind: .spotlight(CGRect(x: 10, y: 110, width: 330, height: 60)), color: .systemRed))
+            doc.add(Annotation(kind: .pixelate(CGRect(x: 120, y: 195, width: 200, height: 40)), color: .black))
+            doc.add(Annotation(kind: .label(origin: CGPoint(x: 380, y: 125), string: "These two"), color: .systemYellow))
+            doc.add(Annotation(kind: .label(origin: CGPoint(x: 380, y: 200), string: "Not\nthese"), color: .systemBlue, size: .bold))
+            doc.showsOptions = true
+        }
         try await snapshotEditor("editor-window", image: Self.windowCapture()) { doc in
             doc.setBackdrop(Backdrop(wall: .plum, room: .wide, isHung: false))
             doc.tool = .rect

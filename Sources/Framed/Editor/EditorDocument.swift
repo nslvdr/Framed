@@ -45,7 +45,7 @@ final class EditorDocument {
     /// whichever of the two isn't in use.
     @ObservationIgnored private var otherColor: NSColor = .systemYellow
     private(set) var size: StrokeSize = .medium
-    private var variants: [Tool: Variant] = [.arrow: .arrow, .rect: .rectangle, .pixelate: .pixelate]
+    private var variants: [Tool: Variant] = [.arrow: .arrow, .rect: .rectangle, .text: .plain, .pixelate: .pixelate]
     private(set) var selectedID: UUID?
     /// Whether the card with all shortcuts is up.
     var showsShortcuts = false
@@ -73,10 +73,13 @@ final class EditorDocument {
     var selected: Annotation? { state.annotations.first { $0.id == selectedID } }
 
     /// Color and size apply to styled tools, or to a selected annotation.
-    var hasStyleOptions: Bool { selected.map(\.kind.isStyled) ?? tool.isStyled }
+    var hasStyleOptions: Bool { selected.map(\.kind.isStyled) ?? (tool.isStyled && variant != .spotlight) }
 
     /// The variant in effect: the selected annotation's, or what the tool draws next.
     var variant: Variant? { selected.map(\.kind.variant) ?? variants[tool] }
+
+    /// What the Text tool writes.
+    var textVariant: Variant { variants[.text] ?? .plain }
 
     /// The dock icon for `tool`: what it will draw.
     func symbol(for tool: Tool) -> String { variants[tool]?.symbol ?? tool.symbol }
@@ -337,8 +340,15 @@ final class EditorDocument {
     }
 
     func drawMarkup(in ctx: CGContext, shadowScale: CGFloat, draft: Annotation? = nil, hiding hiddenID: UUID? = nil) {
-        for annotation in state.annotations + [draft].compactMap({ $0 }) where annotation.id != hiddenID {
+        let annotations = state.annotations + [draft].compactMap { $0 }
+        let spotlights = annotations.compactMap { if case .spotlight(let rect) = $0.kind { rect } else { nil } }
+        if !spotlights.isEmpty { AnnotationRenderer.dim(imageBounds, around: spotlights, in: ctx) }
+        for annotation in annotations where annotation.id != hiddenID {
             AnnotationRenderer.draw(annotation, in: ctx, pixelated: pixelated, imageBounds: imageBounds, shadowScale: shadowScale)
+            // Pixelated and covered parts belong to the picture, so they're dimmed along with it.
+            if !spotlights.isEmpty, annotation.kind.variant?.tool == .pixelate {
+                AnnotationRenderer.dim(annotation.bounds, around: spotlights, in: ctx)
+            }
         }
     }
 

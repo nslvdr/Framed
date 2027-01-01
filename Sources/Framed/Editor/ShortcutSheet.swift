@@ -11,7 +11,7 @@ struct ShortcutSheet: View {
     private static let columns: [[Group]] = [
         [Group(title: "Draw", rows: Tool.allCases.map { (String($0.key).uppercased(), $0.title) } + [("F", "Frame")])],
         [
-            Group(title: "While drawing", rows: [("⇧", "Straight, square"), ("1 – 8", "Color"), ("⇧↩", "New line in a text")]),
+            Group(title: "While drawing", rows: [("⇧", "Straight, square"), ("same key", "Next shape"), ("1 – 8", "Color"), ("⇧↩", "New line in a text")]),
             Group(title: "Selection", rows: [("← ↑ ↓ →", "Nudge, ⇧ for more"), ("⇥", "Next one"), ("⌥ drag", "Drag a copy"), ("⌘D", "Duplicate"), ("⌫", "Delete"), ("⌘Z  ⇧⌘Z", "Undo, redo")]),
         ],
         [

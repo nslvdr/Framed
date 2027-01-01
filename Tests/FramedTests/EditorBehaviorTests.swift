@@ -111,6 +111,32 @@ struct EditorBehaviorTests {
         #expect(doc.variant == nil)
     }
 
+    @Test func textTurnsIntoALabelAndBackInPlace() {
+        let doc = makeDocument()
+        let text = Annotation(kind: .text(origin: CGPoint(x: 40, y: 50), string: "Hi"), color: .systemYellow)
+        doc.add(text)
+        doc.select(text)
+        doc.setVariant(.label)
+        #expect(doc.selected?.kind.variant == .label)
+        #expect(doc.selected?.kind.text?.origin == CGPoint(x: 40, y: 50))
+        #expect(doc.selected!.bounds.contains(text.bounds)) // the block surrounds the text
+        doc.setVariant(.plain)
+        #expect(doc.selected?.bounds == text.bounds)
+    }
+
+    @Test func everyVariantConvertsToTheOthersOfItsTool() {
+        let box = CGRect(x: 1, y: 2, width: 30, height: 40)
+        let kinds: [Annotation.Kind] = [.arrow(from: .zero, to: CGPoint(x: 9, y: 9)), .rect(box), .text(origin: .zero, string: "a"), .pixelate(box)]
+        for kind in kinds {
+            let tool = kind.variant!.tool
+            for first in Variant.allCases where first.tool == tool {
+                for second in Variant.allCases where second.tool == tool {
+                    #expect(kind.converted(to: first).converted(to: second).variant == second)
+                }
+            }
+        }
+    }
+
     @Test func everyColorHasAName() {
         #expect(Annotation.palette.count == Annotation.paletteNames.count)
     }

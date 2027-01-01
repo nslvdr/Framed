@@ -94,6 +94,13 @@ struct CanvasGestureTests {
         #expect(document.tool == .rect && document.variant == .rectangle)
         press("r", code: 15)
         #expect(document.tool == .rect && document.variant == .ellipse)
+        press("r", code: 15)
+        #expect(document.variant == .spotlight)
+        #expect(!document.hasStyleOptions) // it has no color or size
+        drag(from: center, to: CGPoint(x: center.x + 40, y: center.y + 40))
+        guard case .spotlight? = document.selected?.kind else { Issue.record("no spotlight"); return }
+        press("r", code: 15) // turns it into the next shape
+        guard case .rect? = document.selected?.kind else { Issue.record("no rectangle"); return }
     }
 
     @Test func zoomFollowsTheKeysAndCommandZeroFitsOnAnyLayout() {

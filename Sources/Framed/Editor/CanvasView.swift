@@ -71,6 +71,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             _ = document.pendingCrop
             _ = document.color
             _ = document.size
+            _ = document.textVariant
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -451,7 +452,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         switch document.tool {
         case .select:
             if let hit = document.annotation(at: raw, tolerance: 4 / zoom) {
-                if event.clickCount == 2, case .text = hit.kind {
+                if event.clickCount == 2, hit.kind.text != nil {
                     beginTextEditing(editing: hit)
                     return
                 }
@@ -616,7 +617,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func textAnnotation(at p: CGPoint) -> Annotation? {
-        guard let hit = document.annotation(at: p, tolerance: 2 / zoom), case .text = hit.kind else { return nil }
+        guard let hit = document.annotation(at: p, tolerance: 2 / zoom), hit.kind.text != nil else { return nil }
         return hit
     }
 
@@ -635,7 +636,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         let kind: Annotation.Kind
         switch (document.tool, draft?.kind) {
         case (.arrow, _): kind = document.variant == .line ? .line(from: origin, to: line()) : .arrow(from: origin, to: line())
-        case (.rect, _): kind = document.variant == .ellipse ? .ellipse(box()) : .rect(box())
+        case (.rect, _): kind = .rect(box()).converted(to: document.variant ?? .rectangle)
         case (.pixelate, _): kind = document.variant == .cover ? .cover(box()) : .pixelate(box())
         case (.pen, .pen(let points)?): kind = .pen(stroke(points))
         case (.pen, _): kind = .pen([p])
@@ -650,7 +651,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     /// Re-opens an existing text annotation for editing, in its own style.
     private func beginTextEditing(editing annotation: Annotation) {
-        guard case .text(let origin, let string) = annotation.kind else { return }
+        guard let (origin, string) = annotation.kind.text else { return }
         document.select(nil)
         document.adoptStyle(of: annotation)
         editingTextID = annotation.id
@@ -661,7 +662,6 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private func beginTextEditing(at p: CGPoint, text: String = "") {
         let field = NSTextField(string: text)
         field.isBordered = false
-        field.drawsBackground = false
         field.focusRingType = .none
         field.delegate = self
         field.cell?.usesSingleLineMode = false
@@ -679,7 +679,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private func styleTextField() {
         guard let field = textField else { return }
         field.font = NSFont.systemFont(ofSize: Annotation.font(for: document.size).pointSize * zoom, weight: .bold)
-        field.textColor = document.color
+        let isLabel = document.textVariant == .label
+        field.textColor = isLabel ? AnnotationRenderer.contrastingTextColor(for: document.color) : document.color
+        field.drawsBackground = isLabel
+        field.backgroundColor = document.color
         fitTextField()
     }
 
@@ -729,18 +732,18 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         guard commit else { return }
 
         let (color, size) = (document.color, document.size)
+        let kind = Annotation.Kind.text(origin: textOrigin, string: text).converted(to: document.textVariant)
         if let editedID {
             if text.isEmpty { return document.remove(editedID) }
             guard let existing = document.state.annotations.first(where: { $0.id == editedID }),
-                  case .text(_, let oldText) = existing.kind,
-                  oldText != text || existing.color != color || existing.size != size else { return }
+                  existing.kind.text?.string != text || existing.kind.variant != document.textVariant || existing.color != color || existing.size != size else { return }
             document.update(editedID) {
-                $0.kind = .text(origin: textOrigin, string: text)
+                $0.kind = kind
                 $0.color = color
                 $0.size = size
             }
         } else if !text.isEmpty {
-            document.add(Annotation(kind: .text(origin: textOrigin, string: text), color: color, size: size))
+            document.add(Annotation(kind: kind, color: color, size: size))
         }
     }
 
