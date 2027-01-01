@@ -97,7 +97,7 @@ struct SnapshotTests {
         }
         try await snapshotEditor("editor-adjust", image: Self.page(width: 1600, height: 1000)) { doc in
             doc.tool = .pixelate
-            doc.setHideStyle(.cover)
+            doc.setVariant(.cover)
             let cover = Annotation(kind: .cover(CGRect(x: 120, y: 195, width: 200, height: 40)), color: .black)
             doc.add(cover)
             doc.select(cover)
@@ -115,7 +115,8 @@ struct SnapshotTests {
         try await snapshotEditor("editor-window", image: Self.windowCapture()) { doc in
             doc.setBackdrop(Backdrop(wall: .plum, room: .wide, isHung: false))
             doc.tool = .rect
-            let rect = Annotation(kind: .rect(CGRect(x: 10, y: 60, width: 320, height: 50)), color: .systemRed)
+            doc.showsOptions = true
+            let rect = Annotation(kind: .ellipse(CGRect(x: 10, y: 60, width: 320, height: 50)), color: .systemRed)
             doc.add(rect)
             doc.select(rect)
         }

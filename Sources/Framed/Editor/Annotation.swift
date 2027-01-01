@@ -56,12 +56,66 @@ enum Tool: String, CaseIterable, Identifiable {
     var selectsNewAnnotations: Bool { [.arrow, .rect, .pixelate, .step].contains(self) }
 }
 
-/// How the Pixelate tool hides what's under it.
-enum HideStyle: CaseIterable, Identifiable {
-    case pixelate, cover
+/// What a tool draws, for the tools that can draw more than one thing.
+enum Variant: CaseIterable, Identifiable {
+    case arrow, line, rectangle, ellipse, pixelate, cover
+
     var id: Self { self }
-    var title: String { self == .pixelate ? "Pixelate" : "Cover" }
-    var symbol: String { self == .pixelate ? "checkerboard.rectangle" : "rectangle.fill" }
+    var title: String {
+        switch self {
+        case .arrow: "Arrow"
+        case .line: "Line"
+        case .rectangle: "Rectangle"
+        case .ellipse: "Ellipse"
+        case .pixelate: "Pixelate"
+        case .cover: "Cover"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .arrow: "arrow.up.right"
+        case .line: "line.diagonal"
+        case .rectangle: "rectangle"
+        case .ellipse: "circle"
+        case .pixelate: "checkerboard.rectangle"
+        case .cover: "rectangle.fill"
+        }
+    }
+    var tool: Tool {
+        switch self {
+        case .arrow, .line: .arrow
+        case .rectangle, .ellipse: .rect
+        case .pixelate, .cover: .pixelate
+        }
+    }
+}
+
+extension Annotation.Kind {
+    /// The variant this was drawn as, if its tool has any.
+    var variant: Variant? {
+        switch self {
+        case .arrow: .arrow
+        case .line: .line
+        case .rect: .rectangle
+        case .ellipse: .ellipse
+        case .pixelate: .pixelate
+        case .cover: .cover
+        case .pen, .highlighter, .step, .text: nil
+        }
+    }
+
+    /// The same thing drawn as another variant of its tool.
+    func converted(to variant: Variant) -> Annotation.Kind {
+        switch (self, variant) {
+        case (.line(let a, let b), .arrow): .arrow(from: a, to: b)
+        case (.arrow(let a, let b), .line): .line(from: a, to: b)
+        case (.ellipse(let r), .rectangle): .rect(r)
+        case (.rect(let r), .ellipse): .ellipse(r)
+        case (.cover(let r), .pixelate): .pixelate(r)
+        case (.pixelate(let r), .cover): .cover(r)
+        default: self
+        }
+    }
 }
 
 /// Thin / medium / bold. Scales stroke width, text size and step badge size.
@@ -76,7 +130,9 @@ enum StrokeSize: Int, CaseIterable, Identifiable, Codable {
 struct Annotation: Identifiable {
     enum Kind: Codable {
         case arrow(from: CGPoint, to: CGPoint)
+        case line(from: CGPoint, to: CGPoint)
         case rect(CGRect)
+        case ellipse(CGRect)
         case pen([CGPoint])
         case highlighter([CGPoint])
         case pixelate(CGRect)
@@ -130,8 +186,8 @@ struct Annotation: Identifiable {
     /// Whether a just-drawn annotation is big enough to keep (filters accidental clicks).
     var isMeaningful: Bool {
         switch kind {
-        case .arrow(let a, let b): hypot(b.x - a.x, b.y - a.y) >= 6
-        case .rect(let r), .pixelate(let r), .cover(let r): r.width >= 3 && r.height >= 3
+        case .arrow(let a, let b), .line(let a, let b): hypot(b.x - a.x, b.y - a.y) >= 6
+        case .rect(let r), .ellipse(let r), .pixelate(let r), .cover(let r): r.width >= 3 && r.height >= 3
         case .pen(let pts), .highlighter(let pts): pts.count >= 2
         case .step: true
         case .text(_, let s): !s.isEmpty
@@ -144,7 +200,8 @@ struct Annotation: Identifiable {
     var bounds: CGRect {
         switch kind {
         case .arrow(let a, let b): CGRect(corners: a, b).insetBy(dx: -lineWidth, dy: -lineWidth)
-        case .rect(let r): r.insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
+        case .line(let a, let b): CGRect(corners: a, b).insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
+        case .rect(let r), .ellipse(let r): r.insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
         case .pixelate(let r), .cover(let r): r
         case .pen(let pts), .highlighter(let pts): Self.boundingBox(pts).insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
         case .step(let c, _): CGRect(x: c.x - stepRadius, y: c.y - stepRadius, width: stepRadius * 2, height: stepRadius * 2)
@@ -158,10 +215,20 @@ struct Annotation: Identifiable {
         switch kind {
         case .arrow(let a, let b):
             return Self.distance(p, toSegment: a, b) <= lineWidth + tolerance
+        case .line(let a, let b):
+            return Self.distance(p, toSegment: a, b) <= lineWidth / 2 + tolerance
         case .rect(let r):
             let outer = r.insetBy(dx: -(lineWidth / 2 + tolerance), dy: -(lineWidth / 2 + tolerance))
             let inner = r.insetBy(dx: lineWidth / 2 + tolerance, dy: lineWidth / 2 + tolerance)
             return outer.contains(p) && (inner.isNull || !inner.contains(p))
+        case .ellipse(let r):
+            let reach = lineWidth / 2 + tolerance
+            func isInside(_ box: CGRect) -> Bool {
+                guard !box.isNull, box.width > 0, box.height > 0 else { return false }
+                let x = (p.x - box.midX) / (box.width / 2), y = (p.y - box.midY) / (box.height / 2)
+                return x * x + y * y <= 1
+            }
+            return isInside(r.insetBy(dx: -reach, dy: -reach)) && !isInside(r.insetBy(dx: reach, dy: reach))
         case .pen(let pts), .highlighter(let pts):
             return zip(pts, pts.dropFirst()).contains { Self.distance(p, toSegment: $0, $1) <= lineWidth / 2 + tolerance }
         case .pixelate, .cover, .step, .text:
@@ -174,7 +241,9 @@ struct Annotation: Identifiable {
         var copy = self
         copy.kind = switch kind {
         case .arrow(let a, let b): .arrow(from: move(a), to: move(b))
+        case .line(let a, let b): .line(from: move(a), to: move(b))
         case .rect(let r): .rect(r.offsetBy(dx: dx, dy: dy))
+        case .ellipse(let r): .ellipse(r.offsetBy(dx: dx, dy: dy))
         case .pixelate(let r): .pixelate(r.offsetBy(dx: dx, dy: dy))
         case .cover(let r): .cover(r.offsetBy(dx: dx, dy: dy))
         case .pen(let pts): .pen(pts.map(move))
@@ -188,8 +257,8 @@ struct Annotation: Identifiable {
     /// Draggable points: arrow endpoints, or rectangle corners (clockwise from top-left).
     var handles: [CGPoint] {
         switch kind {
-        case .arrow(let a, let b): [a, b]
-        case .rect(let r), .pixelate(let r), .cover(let r):
+        case .arrow(let a, let b), .line(let a, let b): [a, b]
+        case .rect(let r), .ellipse(let r), .pixelate(let r), .cover(let r):
             [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
         default: []
         }
@@ -204,11 +273,12 @@ struct Annotation: Identifiable {
             return CGRect(corners: opposite, constrained ? Self.squared(p, from: opposite) : p)
         }
         switch kind {
-        case .arrow(let a, let b):
-            let fixed = index == 0 ? b : a
-            let end = constrained ? Self.snapped(p, from: fixed) : p
-            copy.kind = index == 0 ? .arrow(from: end, to: b) : .arrow(from: a, to: end)
+        case .arrow(let a, let b), .line(let a, let b):
+            let end = constrained ? Self.snapped(p, from: index == 0 ? b : a) : p
+            let (from, to) = index == 0 ? (end, b) : (a, end)
+            if case .line = kind { copy.kind = .line(from: from, to: to) } else { copy.kind = .arrow(from: from, to: to) }
         case .rect: copy.kind = .rect(box())
+        case .ellipse: copy.kind = .ellipse(box())
         case .pixelate: copy.kind = .pixelate(box())
         case .cover: copy.kind = .cover(box())
         default: break
@@ -281,6 +351,16 @@ enum AnnotationRenderer {
             ctx.addPath(arrowPath(from: from, to: to, width: annotation.lineWidth))
             ctx.setFillColor(color)
             ctx.fillPath()
+
+        case .line(let from, let to):
+            ctx.setShadow(offset: CGSize(width: 0, height: -shadowScale), blur: 3 * shadowScale, color: softShadow)
+            stroke([from, to], in: ctx, color: color, width: annotation.lineWidth)
+
+        case .ellipse(let rect):
+            ctx.setShadow(offset: CGSize(width: 0, height: -shadowScale), blur: 3 * shadowScale, color: softShadow)
+            ctx.setStrokeColor(color)
+            ctx.setLineWidth(annotation.lineWidth)
+            ctx.strokeEllipse(in: rect)
 
         case .rect(let rect):
             ctx.setShadow(offset: CGSize(width: 0, height: -shadowScale), blur: 3 * shadowScale, color: softShadow)

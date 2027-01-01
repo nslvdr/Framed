@@ -188,6 +188,17 @@ final class MenuModel {
     func reveal(_ recent: Recent) { close(); NSWorkspace.shared.activateFileViewerSelecting([recent.url]) }
     func copy(_ recent: Recent) { close(); Exporter.copyFile(recent.url); MenuBarController.shared.flashConfirmation() }
     func pin(_ recent: Recent) { close(); CaptureCoordinator.shared.pinFile(recent.url) }
+    func remove(_ recent: Recent) {
+        // Trashed rather than deleted: a saved file may be the only copy.
+        if recent.wasCopied {
+            try? FileManager.default.removeItem(at: recent.url)
+        } else {
+            try? FileManager.default.trashItem(at: recent.url, resultingItemURL: nil)
+        }
+        EditableCopy.forget(recent.url)
+        refresh()
+    }
+
     func openCapturesFolder() { close(); Exporter.revealCapturesFolder() }
     func quit() { NSApp.terminate(nil) }
 
@@ -436,6 +447,8 @@ private struct RecentRow: View {
             Button("Copy") { model.copy(recent) }
             Button("Pin to Screen") { model.pin(recent) }
             if !recent.wasCopied { Button("Show in Finder") { model.reveal(recent) } }
+            Divider()
+            Button(recent.wasCopied ? "Remove" : "Move to Trash") { model.remove(recent) }
         }
         .help(recent.wasCopied ? "Copied to the clipboard" : recent.url.lastPathComponent)
     }

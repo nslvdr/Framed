@@ -58,7 +58,7 @@ The menu bar panel has a Capture button (click or Return to repeat your last met
 | ⇧⌘C | Copy the text in the capture |
 | ⌘P | Pin the capture above other windows (scroll to resize, double-click to take down) |
 | F | Frame: a wall, some room around the picture, and a picture frame if you like |
-| A R T P H B N C | Arrow, rectangle, text (click existing text to edit), pen, highlighter, pixelate or cover, numbered step, crop |
+| A R T P H B N C | Arrow or line, rectangle or ellipse, text (click existing text to edit), pen, highlighter, pixelate or cover, numbered step, crop |
 | V | Select: drag to move, handles to resize, double-click text to edit |
 | ⇧ | While drawing or resizing: straight lines and squares |
 | ⇧Return | New line in a text |

@@ -45,7 +45,7 @@ final class EditorDocument {
     /// whichever of the two isn't in use.
     @ObservationIgnored private var otherColor: NSColor = .systemYellow
     private(set) var size: StrokeSize = .medium
-    private(set) var hideStyle: HideStyle = .pixelate
+    private var variants: [Tool: Variant] = [.arrow: .arrow, .rect: .rectangle, .pixelate: .pixelate]
     private(set) var selectedID: UUID?
     /// The canvas's zoom, shown in the title bar while zoomed in.
     var zoomPercent: Int?
@@ -73,10 +73,13 @@ final class EditorDocument {
     /// Color and size apply to styled tools, or to a selected annotation.
     var hasStyleOptions: Bool { selected.map(\.kind.isStyled) ?? tool.isStyled }
 
-    /// Pixelate or Cover, for the Pixelate tool or a selected annotation made with it.
-    var hasHideOptions: Bool { selected.map { !$0.kind.isStyled } ?? (tool == .pixelate) }
+    /// The variant in effect: the selected annotation's, or what the tool draws next.
+    var variant: Variant? { selected.map(\.kind.variant) ?? variants[tool] }
 
-    var isOptionsVisible: Bool { showsOptions && (hasStyleOptions || hasHideOptions) }
+    /// The choices to offer along with `variant`.
+    var variantOptions: [Variant] { variant.map { current in Variant.allCases.filter { $0.tool == current.tool } } ?? [] }
+
+    var isOptionsVisible: Bool { showsOptions && (hasStyleOptions || variant != nil) }
 
     /// The crop as currently shown, including pending crop-mode adjustments.
     var visibleCrop: CGRect { pendingCrop ?? state.crop }
@@ -143,11 +146,7 @@ final class EditorDocument {
 
     /// Makes `annotation`'s color and size the current drawing style, without changing anything.
     func adoptStyle(of annotation: Annotation) {
-        switch annotation.kind {
-        case .pixelate: hideStyle = .pixelate
-        case .cover: hideStyle = .cover
-        default: break
-        }
+        if let variant = annotation.kind.variant { variants[variant.tool] = variant }
         guard annotation.kind.isStyled else { return }
         color = annotation.color
         size = annotation.size
@@ -165,14 +164,11 @@ final class EditorDocument {
         if selected?.size != size { updateSelected { $0.size = size } }
     }
 
-    /// Sets how the Pixelate tool hides things, and changes the selected one if any.
-    func setHideStyle(_ style: HideStyle) {
-        hideStyle = style
-        switch (selected?.kind, style) {
-        case (.pixelate(let rect)?, .cover): updateSelected { $0.kind = .cover(rect) }
-        case (.cover(let rect)?, .pixelate): updateSelected { $0.kind = .pixelate(rect) }
-        default: break
-        }
+    /// Sets what the variant's tool draws, and converts the selected annotation if it was drawn with it.
+    func setVariant(_ variant: Variant) {
+        variants[variant.tool] = variant
+        guard let current = selected?.kind.variant, current != variant, current.tool == variant.tool else { return }
+        updateSelected { $0.kind = $0.kind.converted(to: variant) }
     }
 
     /// Moves the selected annotation; `continuing` extends the previous nudge's undo step (key repeat).

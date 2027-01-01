@@ -252,14 +252,16 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         ctx.fillPath(using: .evenOdd)
         ctx.setLineWidth(1)
         if cropDraft != nil { // thirds, to compose by while dragging
-            for third in [CGFloat(1) / 3, 2 / 3] {
-                let x = (crop.minX + crop.width * third).rounded() + 0.5, y = (crop.minY + crop.height * third).rounded() + 0.5
-                for (offset, color) in [(CGFloat(1), NSColor.black.withAlphaComponent(0.2)), (0, NSColor.white.withAlphaComponent(0.55))] {
-                    ctx.setStrokeColor(color.cgColor)
-                    ctx.strokeLineSegments(between: [CGPoint(x: x + offset, y: crop.minY), CGPoint(x: x + offset, y: crop.maxY),
-                                                     CGPoint(x: crop.minX, y: y + offset), CGPoint(x: crop.maxX, y: y + offset)])
+            func lines(offset: CGFloat) -> [CGPoint] {
+                [1, 2].flatMap { (third: CGFloat) -> [CGPoint] in
+                    let x = (crop.minX + crop.width * third / 3).rounded() + offset, y = (crop.minY + crop.height * third / 3).rounded() + offset
+                    return [CGPoint(x: x, y: crop.minY), CGPoint(x: x, y: crop.maxY), CGPoint(x: crop.minX, y: y), CGPoint(x: crop.maxX, y: y)]
                 }
             }
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.25).cgColor)
+            ctx.strokeLineSegments(between: lines(offset: 1.5))
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.6).cgColor)
+            ctx.strokeLineSegments(between: lines(offset: 0.5))
         }
         ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.45).cgColor)
         ctx.stroke(crop.insetBy(dx: -1.5, dy: -1.5))
@@ -506,9 +508,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
         let kind: Annotation.Kind
         switch (document.tool, draft?.kind) {
-        case (.arrow, _): kind = .arrow(from: origin, to: line())
-        case (.rect, _): kind = .rect(box())
-        case (.pixelate, _): kind = document.hideStyle == .cover ? .cover(box()) : .pixelate(box())
+        case (.arrow, _): kind = document.variant == .line ? .line(from: origin, to: line()) : .arrow(from: origin, to: line())
+        case (.rect, _): kind = document.variant == .ellipse ? .ellipse(box()) : .rect(box())
+        case (.pixelate, _): kind = document.variant == .cover ? .cover(box()) : .pixelate(box())
         case (.pen, .pen(let points)?): kind = .pen(stroke(points))
         case (.pen, _): kind = .pen([p])
         case (.highlighter, .highlighter(let points)?): kind = .highlighter(stroke(points))

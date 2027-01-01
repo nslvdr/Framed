@@ -16,6 +16,13 @@ struct AnnotationEditingTests {
         #expect(!rect.contains(CGPoint(x: 60, y: 40), tolerance: 2)) // interior stays clickable for markup beneath
     }
 
+    @Test func ellipseIsHitOnItsOutlineOnly() {
+        let ellipse = Annotation(kind: .ellipse(CGRect(x: 0, y: 0, width: 100, height: 60)), color: .red)
+        #expect(ellipse.contains(CGPoint(x: 50, y: 1), tolerance: 2))
+        #expect(!ellipse.contains(CGPoint(x: 50, y: 30), tolerance: 2))
+        #expect(!ellipse.contains(CGPoint(x: 2, y: 2), tolerance: 2)) // its box's corner isn't part of it
+    }
+
     @Test func draggingACornerKeepsTheOppositeCornerFixed() {
         let rect = Annotation(kind: .rect(CGRect(x: 10, y: 10, width: 100, height: 60)), color: .red)
         let resized = rect.movingHandle(2, to: CGPoint(x: 150, y: 100)) // bottom-right

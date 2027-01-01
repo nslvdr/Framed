@@ -49,6 +49,13 @@ enum EditableCopy {
         return EditorDocument(image: image, scale: record.scale, state: record.state)
     }
 
+    /// Deletes what was remembered about `url`, e.g. because the capture itself was removed.
+    static func forget(_ url: URL, in folder: URL = folder) {
+        let (picture, details) = files(for: url, in: folder)
+        try? FileManager.default.removeItem(at: details)
+        try? FileManager.default.removeItem(at: picture)
+    }
+
     /// Copied and saved captures can share a file name, so the parent folder is part of the key.
     private static func files(for url: URL, in folder: URL) -> (picture: URL, details: URL) {
         let key = "\(url.deletingLastPathComponent().lastPathComponent) \(url.deletingPathExtension().lastPathComponent)"

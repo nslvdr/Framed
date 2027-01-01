@@ -252,8 +252,12 @@ private struct OptionsPopover: View {
     @Bindable var document: EditorDocument
 
     var body: some View {
-        Group {
-            if document.hasHideOptions { hideOptions } else { styleOptions }
+        HStack(spacing: 14) {
+            if !document.variantOptions.isEmpty { variantChoices }
+            if document.hasStyleOptions {
+                if !document.variantOptions.isEmpty { PopoverSeparator() }
+                styleOptions
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -261,20 +265,27 @@ private struct OptionsPopover: View {
         .focusable(false)
     }
 
-    private var hideOptions: some View {
+    private var variantChoices: some View {
         HStack(spacing: 4) {
-            ForEach(HideStyle.allCases) { style in
-                Button { document.setHideStyle(style) } label: {
-                    Label(style.title, systemImage: style.symbol)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.ink)
-                        .padding(.horizontal, 9)
-                        .frame(height: 26)
-                        .background { if document.hideStyle == style { ChoiceTile() } }
-                        .contentShape(Rectangle())
+            ForEach(document.variantOptions) { variant in
+                Button { document.setVariant(variant) } label: {
+                    Group {
+                        // Named where the difference matters: only Cover makes what's under it unrecoverable.
+                        if variant.tool == .pixelate {
+                            Label(variant.title, systemImage: variant.symbol).padding(.horizontal, 9)
+                        } else {
+                            Image(systemName: variant.symbol).frame(width: 30)
+                        }
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.ink)
+                    .frame(height: 26)
+                    .background { if document.variant == variant { ChoiceTile() } }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(style == .pixelate ? "Blur into blocks" : "Solid block: nothing underneath can be recovered")
+                .help(variant == .cover ? "Solid block: nothing underneath can be recovered" : variant.title)
+                .accessibilityLabel(variant.title)
             }
         }
     }

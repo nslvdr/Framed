@@ -60,14 +60,20 @@ struct EditorBehaviorTests {
         #expect(doc.selectedID == doc.state.annotations[1].id)
     }
 
-    @Test func switchingHideStyleConvertsTheSelection() {
+    @Test func switchingVariantConvertsTheSelection() {
         let doc = makeDocument()
         let area = CGRect(x: 10, y: 10, width: 20, height: 20)
         doc.add(Annotation(kind: .pixelate(area), color: .black))
         doc.select(doc.state.annotations[0])
-        doc.setHideStyle(.cover)
+        doc.setVariant(.line) // another tool's: leaves the selection alone
+        doc.setVariant(.cover)
         guard case .cover(let covered)? = doc.selected?.kind else { Issue.record("not covered"); return }
         #expect(covered == area)
+        doc.select(nil)
+        doc.tool = .arrow
+        #expect(doc.variant == .line)
+        doc.tool = .pixelate
+        #expect(doc.variant == .cover)
     }
 
     @Test func leavingCropAppliesPendingAdjustmentsAndCancelDropsThem() {
