@@ -50,6 +50,17 @@ struct EditorBehaviorTests {
         #expect(doc.selected?.bounds.minX == 10)
     }
 
+    @Test func nudgingStopsBeforeTheAnnotationLeavesThePicture() {
+        let doc = makeDocument()
+        let cover = Annotation(kind: .cover(CGRect(x: 180, y: 10, width: 10, height: 10)), color: .black)
+        doc.add(cover)
+        doc.select(cover)
+        for _ in 0..<5 { doc.nudgeSelected(dx: 10, dy: 0, continuing: false) }
+        #expect(doc.selected?.bounds.minX == 190)
+        doc.undo() // refused nudges leave nothing to undo
+        #expect(doc.selected?.bounds.minX == 180)
+    }
+
     @Test func duplicatingAStepContinuesTheSequence() {
         let doc = makeDocument()
         doc.add(step(1))

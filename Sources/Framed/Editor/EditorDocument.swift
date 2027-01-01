@@ -196,14 +196,19 @@ final class EditorDocument {
     /// Moves the selected annotation; `continuing` extends the previous nudge's undo step (key repeat).
     func nudgeSelected(dx: CGFloat, dy: CGFloat, continuing: Bool) {
         guard let selected else { return }
+        let moved = selected.offsetBy(dx: dx, dy: dy)
+        // Stops at the edge, where it could no longer be seen or grabbed.
+        guard moved.bounds.intersects(state.crop) || !selected.bounds.intersects(state.crop) else { return }
         if !continuing { beginLiveEdit() }
-        replaceLive(selected.offsetBy(dx: dx, dy: dy))
+        replaceLive(moved)
     }
 
     /// Adds a copy of the selected annotation, `offset` away from it, and selects that. A step gets the next number.
     func duplicateSelected(offset: CGFloat = 14) {
         guard let selected else { return }
-        var copy = Annotation(kind: selected.offsetBy(dx: offset, dy: offset).kind, color: selected.color, size: selected.size)
+        var moved = selected.offsetBy(dx: offset, dy: offset)
+        if !moved.bounds.intersects(state.crop) { moved = selected.offsetBy(dx: -offset, dy: -offset) } // at the bottom-right corner
+        var copy = Annotation(kind: moved.kind, color: selected.color, size: selected.size)
         if case .step(let center, _) = copy.kind { copy.kind = .step(center: center, number: nextStepNumber) }
         add(copy)
         select(copy)

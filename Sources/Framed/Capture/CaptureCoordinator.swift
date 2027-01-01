@@ -133,6 +133,7 @@ final class CaptureCoordinator {
             view.onFinish = { [weak self] outcome in self?.finish(outcome, display: display) }
             view.onToggleMode = { [weak self] in self?.toggleMode($0) }
             view.mode = mode
+            view.copies = destination == .clipboard
             view.lastSelection = display.screen.displayID.flatMap { lastSelections[$0] }
             overlays.append(OverlayWindow(screen: display.screen, content: view))
         }

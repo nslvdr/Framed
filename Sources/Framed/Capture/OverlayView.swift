@@ -47,6 +47,12 @@ final class OverlayView: NSView {
     /// The area captured last time on this display: Return captures it again.
     var lastSelection: CGRect?
 
+    /// The capture goes to the clipboard, which the size badge then says. Holding ⌃ does the same.
+    var copies = false
+
+    /// Shift is still down from the shortcut that started the capture, so it doesn't ask for a square yet.
+    private var ignoresShift = NSEvent.modifierFlags.contains(.shift)
+
     private var dragStart: CGPoint?
     /// Space is held during a drag: the whole selection follows the mouse instead of resizing.
     private var isMovingSelection = false
@@ -117,6 +123,7 @@ final class OverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if !event.modifierFlags.contains(.shift) { ignoresShift = false }
         dragStart = windowMode ? nil : point(event)
         mouse = point(event)
         isMovingSelection = false
@@ -143,14 +150,15 @@ final class OverlayView: NSView {
 
     /// Shift and Option reshape the selection right away, without waiting for the mouse to move.
     override func flagsChanged(with event: NSEvent) {
+        if !event.modifierFlags.contains(.shift) { ignoresShift = false }
+        needsDisplay = true // the badge follows ⌃
         guard selection != nil, !isMovingSelection else { return }
         updateSelection(modifiers: event.modifierFlags)
-        needsDisplay = true
     }
 
     private func updateSelection(modifiers: NSEvent.ModifierFlags) {
         guard let start = dragStart, let mouse else { return }
-        let rect = Geometry.selection(from: start, to: mouse, square: modifiers.contains(.shift),
+        let rect = Geometry.selection(from: start, to: mouse, square: modifiers.contains(.shift) && !ignoresShift,
                                       fromCenter: modifiers.contains(.option), within: bounds)
         if rect.width >= 3 || rect.height >= 3 { selection = rect }
     }
@@ -206,7 +214,7 @@ final class OverlayView: NSView {
             ctx.stroke(selection.insetBy(dx: -1.5, dy: -1.5))
             ctx.setStrokeColor(.white)
             ctx.stroke(selection.insetBy(dx: -0.5, dy: -0.5))
-            drawBadge(mode == .text ? "Copy text" : pixelSize(of: selection), below: selection)
+            drawBadge(mode == .text ? "Copy text" : pixelSize(of: selection) + copyHint, below: selection)
             if let mouse, !isMovingSelection { drawLoupe(at: mouse, in: ctx) }
         } else if let hovered {
             let highlight = hovered.frame.intersection(bounds)
@@ -216,7 +224,7 @@ final class OverlayView: NSView {
             ctx.setStrokeColor(Theme.terracotta.cgColor)
             ctx.setLineWidth(3)
             ctx.stroke(highlight.insetBy(dx: 1.5, dy: 1.5))
-            drawBadge([hovered.appName, pixelSize(of: hovered.frame)].compactMap { $0 }.joined(separator: "  "), centeredIn: highlight)
+            drawBadge([hovered.appName, pixelSize(of: hovered.frame) + copyHint].compactMap { $0 }.joined(separator: "  "), centeredIn: highlight)
         }
     }
 
@@ -227,6 +235,8 @@ final class OverlayView: NSView {
         ctx.setFillColor(NSColor.black.withAlphaComponent(0.32).cgColor)
         ctx.fillPath(using: .evenOdd)
     }
+
+    private var copyHint: String { copies || NSEvent.modifierFlags.contains(.control) ? "  Copy" : "" }
 
     /// Size in pixels, matching the size shown in the editor.
     private func pixelSize(of rect: CGRect) -> String {
