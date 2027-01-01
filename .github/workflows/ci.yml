@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "nslvdr/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version && sw_vers
+      - name: Test
+        run: scripts/test.sh
+      - name: Bundle
+        run: scripts/bundle.sh
